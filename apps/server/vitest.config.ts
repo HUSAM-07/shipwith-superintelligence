@@ -30,6 +30,7 @@ export default defineConfig({
           ANTHROPIC_API_BASE: "https://anthropic.test",
           OPENAI_API_BASE: "https://openai.test/v1",
           XAI_API_BASE: "https://xai.test/v1",
+          SLACK_API_URL: "https://slack.test/api",
         },
       },
     }),
