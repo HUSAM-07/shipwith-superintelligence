@@ -42,12 +42,17 @@ import type {
 } from "./plan";
 import { CORE_TOOL_NAMES, isSensitive, MANUAL_FREE, TOOL_MAP, TOOLS, toSchemas, type ToolRuntime } from "./tools";
 
+const RUN_OVER = "the run was stopped";
+
 export type NewEntry = Omit<TranscriptEntry, "id" | "botId" | "createdAt"> & { createdAt?: number };
 
 export interface HarnessStore {
   bot(): BotConfig;
   getRun(runId: string): RunRecord;
-  saveRun(run: RunRecord): void;
+  /** Moves the stored run to a status (run-state.ts). Returns it as it now is: unchanged if the move was refused. */
+  moveRun(runId: string, to: RunStatus, error?: string | null): RunRecord;
+  /** Records steps, usage or loaded tools on the stored run, whatever its status. */
+  amendRun(runId: string, change: RunAmend): RunRecord;
   /** Entries for a thread after the latest compaction cutoff, chronological. */
   history(thread: string): TranscriptEntry[];
   compaction(thread: string): { summary: string; cutoffId: string } | null;
@@ -71,6 +76,8 @@ export interface HarnessStore {
   createApproval(approval: Approval): void;
   getApproval(approvalId: string): Approval | null;
   updateApproval(approval: Approval): void;
+  /** Whether the run still waits on a decision (a delegated agent can ask for several at once). */
+  hasPendingApproval(runId: string): boolean;
   emit(event: ServerEvent): void;
   /** Deliver the final reply of a human-initiated run back to the surface it came from. */
   deliverReply(run: RunRecord, text: string, target: ReplyTarget | null | undefined): Promise<void>;
@@ -201,6 +208,7 @@ export class Harness {
   private async gate(runId: string): Promise<GateOutput> {
     const { store } = this.deps;
     const run = store.getRun(runId);
+    if (isTerminalRun(run.status)) return { proceed: false, reason: `run already ${run.status}` };
     const events = store.runEvents(runId);
     if (events.length === 0) return { proceed: false, reason: "no events" };
     const root = this.span(run, this.rootSpan(run));
@@ -214,9 +222,9 @@ export class Harness {
       decision = { proceed: d.proceed, reason: d.reason };
     }
     if (decision.proceed) {
+      // Stopped while the gate was thinking: the run stays stopped.
+      if (this.move(run, "running") !== "running") return { proceed: false, reason: `run already ${run.status}` };
       for (const e of events) this.appendWake(e);
-      run.status = "running";
-      store.saveRun(run);
       store.emit({ type: "run.status", botId: run.botId, run });
     }
     return decision;
@@ -273,7 +281,7 @@ export class Harness {
   private async model(runId: string, iteration: number, last: boolean): Promise<ModelOutput> {
     const { store, llm } = this.deps;
     const run = store.getRun(runId);
-    if (run.status === "cancelled") return { toolCalls: [], cancelled: true };
+    if (isTerminalRun(run.status)) return { toolCalls: [], cancelled: true };
     const bot = store.bot();
 
     if (iteration > 0) {
@@ -315,6 +323,9 @@ export class Harness {
       ...usageFields(res.usage),
       output: clip(res.content || calls.map((c) => `${c.function.name}(${argSummary(safeJsonParse(c.function.arguments, null))})`).join(", ")),
     });
+    this.amend(run, (r) => ({ steps: r.steps + 1, usage: addUsage(r.usage, res.usage) }));
+    // Stopped while the model was answering: count what it cost, but don't post it or act on it.
+    if (isTerminalRun(run.status)) return { toolCalls: [], cancelled: true };
     const human = isHumanInitiated(run.primaryKind);
     const hasSend = calls.some((c) => c.function.name === "send_to_user");
     const entry = store.append({
@@ -329,9 +340,6 @@ export class Harness {
       surface: "system",
     });
     store.emit({ type: "message", botId: run.botId, entry });
-
-    run.steps += 1;
-    this.addUsage(run, res.usage);
     return { toolCalls: calls.map((c) => ({ id: c.id, name: c.function.name })) };
   }
 
@@ -346,6 +354,7 @@ export class Harness {
   private async review(runId: string, callId: string): Promise<ReviewOutput> {
     const { store } = this.deps;
     const run = store.getRun(runId);
+    if (isTerminalRun(run.status)) return { verdict: "deny", reason: RUN_OVER };
     const found = store.findToolCall(runId, callId);
     if (!found) return { verdict: "deny", reason: "tool call not found" };
     const name = found.call.function.name;
@@ -399,6 +408,8 @@ export class Harness {
   private ask(run: RunRecord, callId: string, name: string, args: Record<string, unknown>, reason: string, unattended: boolean, by: Approval["by"]): ReviewOutput {
     const { store } = this.deps;
     const runId = run.id;
+    // Stopped while Auto Review was reading: nobody should be asked about a run that's over.
+    if (this.move(run, "waiting_approval") !== "waiting_approval") return { verdict: "deny", reason: RUN_OVER };
     // A delegated agent holds its tool call open while it waits, so its approvals can't wait a day.
     const ttl = this.deps.delegate?.handles(run) ? DELEGATED_APPROVAL_MS : approvalTtlMs(unattended);
     const approval: Approval = {
@@ -416,8 +427,6 @@ export class Harness {
       expiresAt: this.now() + ttl,
     };
     store.createApproval(approval);
-    run.status = "waiting_approval";
-    store.saveRun(run);
     store.emit({ type: "approval.requested", botId: run.botId, approval });
     store.emit({ type: "run.status", botId: run.botId, run });
     return { verdict: "ask", reason, approvalId: approval.id, timeoutMs: ttl };
@@ -435,9 +444,8 @@ export class Harness {
     }
     if (a.status !== "pending") {
       const run = store.getRun(a.runId);
-      if (run.status === "waiting_approval") {
-        run.status = "running";
-        store.saveRun(run);
+      if (run.status === "waiting_approval" && !store.hasPendingApproval(a.runId)) {
+        this.move(run, "running");
         store.emit({ type: "run.status", botId: run.botId, run });
       }
     }
@@ -461,7 +469,8 @@ export class Harness {
     let ran = false;
 
     const args = safeJsonParse<Record<string, unknown> | null>(found.call.function.arguments, null);
-    if (decision === "deny" || decision === "rejected" || decision === "expired") output = notExecuted(decision, reason);
+    if (isTerminalRun(run.status)) output = notExecuted("deny", RUN_OVER);
+    else if (decision === "deny" || decision === "rejected" || decision === "expired") output = notExecuted(decision, reason);
     else if (!args) output = `Invalid JSON arguments for ${name}.`;
     else if (!TOOL_MAP.has(name)) output = `Unknown tool "${name}".`;
     else if (!CORE_TOOL_NAMES.includes(name) && !run.loadedTools.includes(name))
@@ -489,7 +498,8 @@ export class Harness {
         ok = res.ok;
         data = res.data;
         if (res.loadTools?.length) {
-          for (const t of res.loadTools) if (!run.loadedTools.includes(t)) run.loadedTools.push(t);
+          const load = res.loadTools;
+          this.amend(run, (r) => ({ loadedTools: [...new Set([...r.loadedTools, ...load])] }));
         }
       }
       this.endSpan(run, ts, { status: ok ? "done" : "failed", output: clip(output), ...(ok ? {} : { error: clip(output.split("\n")[0], 240) }) });
@@ -513,15 +523,13 @@ export class Harness {
       ...(data === undefined ? {} : { data }),
     });
     store.emit({ type: "message", botId: run.botId, entry });
-    if (run.status === "waiting_approval") run.status = "running";
-    store.saveRun(run);
     return { ok, output };
   }
 
   private async finish(runId: string, status: "completed" | "skipped" | "failed" | "cancelled", error?: string, limitHit?: boolean): Promise<FinishOutput> {
     const { store } = this.deps;
     const run = store.getRun(runId);
-    if (run.endedAt) return { status: run.status }; // already finished (idempotent)
+    if (isTerminalRun(run.status)) return { status: run.status }; // already finished (idempotent)
 
     const human = isHumanInitiated(run.primaryKind);
 
@@ -544,10 +552,8 @@ export class Harness {
       await store.deliverReply(run, note, run.replyTo).catch(() => {});
     }
 
-    run.status = status;
-    run.error = error ?? null;
-    run.endedAt = this.now();
-    store.saveRun(run);
+    // Stopped while the reply was going out: Stop has already closed the run.
+    if (this.move(run, status, error) !== status) return { status: run.status };
     this.span(run, { ...this.rootSpan(run), endedAt: run.endedAt, status: status === "failed" ? "failed" : status === "cancelled" ? "cancelled" : "done", ...(error ? { error: clip(error, 300) } : {}) });
     store.markEvents(runId, status === "skipped" ? "skipped" : "consumed");
     store.emit({ type: "run.status", botId: run.botId, run });
@@ -563,8 +569,7 @@ export class Harness {
     if (!delegate) return { jobId: null, error: "This bot has no agent to hand its turn to" };
     const bot = store.bot();
     // Every tool is loaded up front: the agent sees the whole list over MCP (it has its own tool search).
-    run.loadedTools = AGENT_TOOL_NAMES.filter((n) => !CORE_TOOL_NAMES.includes(n));
-    store.saveRun(run);
+    this.amend(run, () => ({ loadedTools: AGENT_TOOL_NAMES.filter((n) => !CORE_TOOL_NAMES.includes(n)) }));
     const system = buildSystemPrompt({ ...this.promptInputs(bot), delegated: true });
     const prompt = store
       .runEvents(runId)
@@ -583,9 +588,8 @@ export class Harness {
     const run = store.getRun(runId);
     const r: DelegateResult = delegate ? await delegate.end(runId, jobId, timedOut) : { status: "failed", text: "", error: "This bot has no agent" };
     // Steps as for a model turn: one per tool call (counted as they came), plus the reply.
-    if (r.status === "completed") run.steps += 1;
+    if (r.status === "completed") this.amend(run, (c) => ({ steps: c.steps + 1 }));
     if (r.usage) this.addUsage(run, { promptTokens: r.usage.tokensIn, completionTokens: r.usage.tokensOut, cachedTokens: r.usage.cachedTokens, cost: 0 });
-    else store.saveRun(run);
     const replied = store.history(run.thread).some((e) => e.runId === runId && e.kind === "assistant" && e.text.trim());
     if (r.status === "completed" && !replied && r.text.trim()) {
       const entry = store.append({ runId, thread: run.thread, kind: "assistant", role: "assistant", text: r.text.trim(), visible: true, author: store.bot().handle, surface: "system" });
@@ -685,8 +689,7 @@ export class Harness {
   private recordAgentCall(run: RunRecord, call: LocalToolCall): void {
     const { store } = this.deps;
     if (store.findToolCall(run.id, call.id)) return;
-    run.steps += 1;
-    store.saveRun(run);
+    this.amend(run, (r) => ({ steps: r.steps + 1 }));
     const toolCall: ToolCall = { id: call.id, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } };
     const entry = store.append({ runId: run.id, thread: run.thread, kind: "tool_call", role: "assistant", text: "", toolCalls: [toolCall], visible: false, author: store.bot().handle, surface: "system" });
     store.emit({ type: "message", botId: run.botId, entry });
@@ -790,8 +793,18 @@ export class Harness {
   }
 
   private addUsage(run: RunRecord, usage: Partial<Usage>): void {
-    run.usage = addUsage(run.usage, usage);
-    this.deps.store.saveRun(run);
+    this.amend(run, (r) => ({ usage: addUsage(r.usage, usage) }));
+  }
+
+  /** Records a change on the stored run and brings this step's copy up to date (its status too). */
+  private amend(run: RunRecord, change: RunAmend): void {
+    Object.assign(run, this.deps.store.amendRun(run.id, change));
+  }
+
+  /** Moves the stored run and brings this step's copy up to date. Returns the status it really has now. */
+  private move(run: RunRecord, to: RunStatus, error?: string | null): RunStatus {
+    Object.assign(run, this.deps.store.moveRun(run.id, to, error));
+    return run.status;
   }
 
   /** Sub-agent: fresh context, same tools minus parent-only ones, non-durable inner loop. */
