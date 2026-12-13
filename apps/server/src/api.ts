@@ -536,7 +536,7 @@ async function claudePlanStatus(env: Env, accountId: string): Promise<ProviderSt
   return { connected: !!ready, runner: pick?.name ?? null, account: pick?.drivers.find((d) => d.id === "claude-code")?.status.account ?? null, update: !ready && signedIn.length > 0 };
 }
 
-async function allProviders(env: Env, a: { id: string; email: string }) {
+async function allProviders(env: Env, a: { id: string; email: string; email_verified: number }) {
   const [keys, plan] = await Promise.all([providerStatuses(env, a), claudePlanStatus(env, a.id)]);
   return { ...keys, "claude-code": plan };
 }
@@ -634,7 +634,7 @@ api.post("/email/test", async (c) => {
 api.get("/keys/openrouter", async (c) => {
   const a = c.get("account");
   const key = await getOpenRouterKey(c.env, a.id);
-  const sharedKey = sharedKeyAllowed(c.env, a.email);
+  const sharedKey = sharedKeyAllowed(c.env, a);
   const authUrl = c.env.OPENROUTER_AUTH_URL ?? "https://openrouter.ai/auth";
   if (!key) {
     // On the server's key: its owner sees what it has spent.
@@ -1365,10 +1365,17 @@ api.put("/connectors/slack", async (c) => {
   try {
     const s = await setupSlack(c.env, b.botToken.trim(), b.signingSecret.trim());
     await putConnector(c.env, c.get("account").id, "slack", s.config, s.public);
-    return c.json({ ok: true, ...s.public });
+    // The bot ignores everyone until its owner DMs it this code (see claimSlackOwner).
+    const code = await createLinkCode(c.env, c.get("account").id, "slack");
+    return c.json({ ok: true, ...s.public, code });
   } catch (err) {
     return c.json({ error: "slack_setup_failed", detail: (err as Error).message }, 400);
   }
+});
+
+api.post("/connectors/slack/link", async (c) => {
+  if (!(await getConnector<SlackConfig>(c.env, c.get("account").id, "slack"))) return c.json({ error: "slack_not_configured" }, 400);
+  return c.json({ code: await createLinkCode(c.env, c.get("account").id, "slack") });
 });
 
 api.delete("/connectors/:kind", async (c) => {

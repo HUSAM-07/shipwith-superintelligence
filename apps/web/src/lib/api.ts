@@ -200,6 +200,8 @@ export interface ConnectorInfo {
   configured: boolean;
   username?: string;
   team?: string;
+  /** Slack: someone redeemed a link code, so the bot listens to them (and only them). */
+  ownerLinked?: boolean;
   links: { id: string; externalId: string; label: string; activeBotId: string | null; proactive: boolean }[];
   webhookUrl: string;
   interactivityUrl?: string;
@@ -359,7 +361,8 @@ export const api = {
   connectors: () => req<{ telegram: ConnectorInfo; slack: ConnectorInfo }>("GET", "/api/connectors"),
   setupTelegram: (botToken: string) => req<{ username: string; linkUrl: string; code: string }>("PUT", "/api/connectors/telegram", { botToken }),
   telegramLink: () => req<{ linkUrl: string; code: string }>("POST", "/api/connectors/telegram/link"),
-  setupSlack: (botToken: string, signingSecret: string) => req<{ team: string }>("PUT", "/api/connectors/slack", { botToken, signingSecret }),
+  setupSlack: (botToken: string, signingSecret: string) => req<{ team: string; code: string }>("PUT", "/api/connectors/slack", { botToken, signingSecret }),
+  slackLink: () => req<{ code: string }>("POST", "/api/connectors/slack/link"),
   removeConnector: (kind: string) => req("DELETE", `/api/connectors/${kind}`),
   /** Sign-in methods: the password plus Google / Apple identities linked to this account. */
   identities: () => req<SignInMethods>("GET", "/api/auth/identities"),

@@ -104,10 +104,16 @@ export async function removeOpenRouterKey(env: Env, accountId: string): Promise<
 }
 
 /** Whether this account may fall back to the server's own key. */
-export function sharedKeyAllowed(env: Env, email: string | null | undefined): boolean {
-  if (!env.OPENROUTER_API_KEY || !email) return false;
+export function sharedKeyAllowed(env: Env, account: { email: string; email_verified: number } | null | undefined): boolean {
+  if (!env.OPENROUTER_API_KEY) return false;
+  return isOwner(env, account);
+}
+
+/** The server owner: an email in SHARED_KEY_EMAILS that someone has proved they own. Anyone can sign up with an unverified one. */
+export function isOwner(env: Env, account: { email: string; email_verified: number } | null | undefined): boolean {
+  if (!account?.email || !account.email_verified) return false;
   const allowed = (env.SHARED_KEY_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-  return allowed.includes(email.toLowerCase());
+  return allowed.includes(account.email.toLowerCase());
 }
 
 /** The key a run should use: the account's own, else the shared fallback if allowed, else null. */
@@ -115,6 +121,6 @@ export async function resolveOpenRouterKey(env: Env, accountId: string): Promise
   const own = await getOpenRouterKey(env, accountId);
   if (own) return own.key;
   if (!env.SHARED_KEY_EMAILS || !env.OPENROUTER_API_KEY) return null;
-  const acct = await env.DB.prepare(`SELECT email FROM accounts WHERE id = ?`).bind(accountId).first<{ email: string }>();
-  return sharedKeyAllowed(env, acct?.email) ? env.OPENROUTER_API_KEY : null;
+  const acct = await env.DB.prepare(`SELECT email, email_verified FROM accounts WHERE id = ?`).bind(accountId).first<{ email: string; email_verified: number }>();
+  return sharedKeyAllowed(env, acct) ? env.OPENROUTER_API_KEY : null;
 }

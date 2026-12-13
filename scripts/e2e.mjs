@@ -317,11 +317,19 @@ async function socialChecks(passwordUser) {
   const gAgainX = await exchange(gAgain.code);
   ok(gAgainX.json.created === false && gAgainX.json.account.id === gme.id, "same Google subject with a changed email still finds the account");
 
-  // Google: links to an existing password account by verified email
-  const link = await social("google", { test: { email: passwordUser.email, sub: `g-link-${stamp}` } });
-  const linkX = await exchange(link.code);
-  ok(linkX.json.created === false && linkX.json.account.id === passwordUser.id, "Google sign-in with a password account's email links to that account");
+  // Google: connecting it from Settings links it to the password account and proves the email.
+  const link = await linkWith(token, "google", { test: { email: passwordUser.email, sub: `g-link-${stamp}` } });
+  ok(link.frag.get("linked") === "1" && link.frag.get("provider") === "google", "connecting Google from Settings links it to the password account");
+  const linkX = await exchange((await social("google", { test: { email: passwordUser.email, sub: `g-link-${stamp}` } })).code);
+  ok(linkX.json.created === false && linkX.json.account.id === passwordUser.id, "that Google identity then signs in to the password account");
   ok((await api("POST", "/api/auth/login", { email: passwordUser.email, password: "correct horse battery" })).status === 200, "the linked account's password still works");
+
+  // Google: a password account nobody proved owns its email is taken over, not shared.
+  const squat = await api("POST", "/api/auth/signup", { email: `squat.${stamp}@gmail.test`, password: "correct horse battery" });
+  const own = await exchange((await social("google", { test: { email: `squat.${stamp}@gmail.test`, sub: `g-own-${stamp}` } })).code);
+  ok(own.json.created === false && own.json.account.id === squat.json.account.id, "Google sign-in with an unverified password account's email takes it over");
+  ok((await api("POST", "/api/auth/login", { email: `squat.${stamp}@gmail.test`, password: "correct horse battery" })).status === 401, "the takeover turns off the old password");
+  ok((await fetch(`${BASE}/api/me`, { headers: { authorization: `Bearer ${squat.json.token}` } })).status === 401, "and signs out the old sessions");
   ok((await social("google", { test: { email: `unverified.${stamp}@gmail.test`, unverified: "1" } })).error === "unverified_email", "an unverified Google email is refused");
 
   // The Mac app: Google refuses sign-in in an app's own window, so it runs in the browser, which

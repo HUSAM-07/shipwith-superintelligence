@@ -7,9 +7,10 @@ export type AppEnv = { Bindings: Env; Variables: { account: AccountRow } };
 
 /** A null password makes a Google / Apple-only account: "!" never verifies, so password login stays closed. */
 export async function createAccount(env: Env, email: string, password: string | null, name: string): Promise<AccountRow> {
-  const acct: AccountRow = { id: newId("acct"), email: email.toLowerCase().trim(), name: name.trim(), settings: "{}", created_at: Date.now() };
-  await env.DB.prepare(`INSERT INTO accounts (id, email, name, password_hash, settings, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-    .bind(acct.id, acct.email, acct.name, password === null ? "!" : await hashPassword(password), acct.settings, acct.created_at)
+  // Only a provider sign-in (null password) has proved the email; a password signup hasn't.
+  const acct: AccountRow = { id: newId("acct"), email: email.toLowerCase().trim(), name: name.trim(), settings: "{}", created_at: Date.now(), email_verified: password === null ? 1 : 0 };
+  await env.DB.prepare(`INSERT INTO accounts (id, email, name, password_hash, settings, created_at, email_verified) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .bind(acct.id, acct.email, acct.name, password === null ? "!" : await hashPassword(password), acct.settings, acct.created_at, acct.email_verified)
     .run();
   return acct;
 }
@@ -38,7 +39,7 @@ export async function accountForToken(env: Env, token: string | null | undefined
   if (!token || !token.startsWith("drk_")) return null;
   const hash = await sha256(token);
   const row = await env.DB.prepare(
-    `SELECT a.id, a.email, a.name, a.settings, a.created_at, t.expires_at FROM tokens t JOIN accounts a ON a.id = t.account_id WHERE t.hash = ?`,
+    `SELECT a.id, a.email, a.name, a.settings, a.created_at, a.email_verified, t.expires_at FROM tokens t JOIN accounts a ON a.id = t.account_id WHERE t.hash = ?`,
   )
     .bind(hash)
     .first<AccountRow & { expires_at: number | null }>();
@@ -143,7 +144,7 @@ export interface ProviderProfile {
   relay?: boolean;
 }
 
-const ACCOUNT_COLS = `a.id, a.email, a.name, a.settings, a.created_at`;
+const ACCOUNT_COLS = `a.id, a.email, a.name, a.settings, a.created_at, a.email_verified`;
 
 /**
  * The account a provider identity signs in to: the one it's already linked to (so an email
@@ -157,17 +158,44 @@ export async function accountForIdentity(env: Env, p: ProviderProfile): Promise<
   if (linked) {
     const { identity_email, ...acct } = linked;
     if (identity_email !== p.email) await env.DB.prepare(`UPDATE identities SET email = ? WHERE provider = ? AND subject = ?`).bind(p.email, p.provider, p.subject).run();
+    if (!acct.email_verified && acct.email === p.email.toLowerCase()) {
+      await env.DB.prepare(`UPDATE accounts SET email_verified = 1 WHERE id = ?`).bind(acct.id).run();
+      return { ...acct, email_verified: 1 };
+    }
     return acct;
   }
   const byEmail = await env.DB.prepare(`SELECT ${ACCOUNT_COLS} FROM accounts a WHERE a.email = ?`).bind(p.email).first<AccountRow>();
-  if (byEmail) await linkIdentity(env, byEmail.id, p);
-  return byEmail;
+  if (!byEmail) return null;
+  if (!byEmail.email_verified) await takeOverUnverified(env, byEmail.id);
+  await linkIdentity(env, byEmail.id, p);
+  return { ...byEmail, email_verified: 1 };
+}
+
+/**
+ * The provider just proved this email belongs to the person signing in, but the account was made
+ * with a password nobody verified, so whoever set it may be someone else (account pre-hijacking:
+ * sign up with a victim's email, wait for them to arrive through Google). Shut every door the
+ * password holder could still use: the password, every token and pending login, CLI logins,
+ * runners, and the chat links that would deliver this account's messages to their chats.
+ */
+export async function takeOverUnverified(env: Env, accountId: string): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE accounts SET password_hash = '!', email_verified = 1 WHERE id = ?`).bind(accountId),
+    env.DB.prepare(`DELETE FROM tokens WHERE account_id = ?`).bind(accountId),
+    env.DB.prepare(`DELETE FROM login_codes WHERE account_id = ?`).bind(accountId),
+    env.DB.prepare(`DELETE FROM cli_logins WHERE account_id = ?`).bind(accountId),
+    env.DB.prepare(`DELETE FROM runner_credentials WHERE account_id = ?`).bind(accountId),
+    env.DB.prepare(`DELETE FROM links WHERE account_id = ?`).bind(accountId),
+    env.DB.prepare(`DELETE FROM link_codes WHERE account_id = ?`).bind(accountId),
+  ]);
 }
 
 export async function linkIdentity(env: Env, accountId: string, p: ProviderProfile): Promise<void> {
   await env.DB.prepare(`INSERT OR IGNORE INTO identities (provider, subject, account_id, email, created_at) VALUES (?, ?, ?, ?, ?)`)
     .bind(p.provider, p.subject, accountId, p.email, Date.now())
     .run();
+  // A provider identity on the account's own email proves the signed-in user owns it.
+  await env.DB.prepare(`UPDATE accounts SET email_verified = 1 WHERE id = ? AND email = ?`).bind(accountId, p.email.toLowerCase()).run();
 }
 
 export interface IdentityRow {

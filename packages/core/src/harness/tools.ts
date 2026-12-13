@@ -4,6 +4,7 @@ import type { ToolSchema } from "../llm/openrouter";
 import { widgetCatalogPrompt, widgetNames, type WidgetData, type WidgetName } from "../widgets";
 import type { Attachment, MemoryItem, MemoryScope, Routine, Skill } from "../types";
 import type { ToolContext } from "./execute";
+import { credentialPath, inWorkspace } from "../review";
 import { SETUP_RECIPES } from "../setup/recipes";
 import type { SetupCardData, SetupStep } from "../setup/card";
 
@@ -150,7 +151,9 @@ export const TOOLS: ToolDef[] = [
     description: "Read a text file from your computer.",
     parameters: { type: "object", properties: { path: str("Absolute or /workspace-relative path") }, required: ["path"] },
     core: true,
-    sensitive: false,
+    // Workspace files read freely. Anything else (home, /root, /etc) goes to review, and credential
+    // files always ask: an injected page could otherwise read a login and fetch it out in a URL.
+    sensitive: (args) => typeof args.path !== "string" || !inWorkspace(args.path) || credentialPath(args.path),
   },
   {
     name: "write_file",
@@ -203,7 +206,8 @@ export const TOOLS: ToolDef[] = [
       required: ["scope", "content"],
     },
     core: true,
-    sensitive: false,
+    // Shared memory reaches every bot on the account, so it's reviewed; a bot's own memory isn't.
+    sensitive: (args) => args.scope === "shared",
   },
   {
     name: "tool_search",
@@ -291,7 +295,8 @@ export const TOOLS: ToolDef[] = [
       required: ["name", "description", "body"],
     },
     core: false,
-    sensitive: false,
+    // Skills are shared by every bot on the account and steer what they do, so writing one is reviewed.
+    sensitive: true,
     keywords: ["skill", "playbook", "remember how", "procedure"],
   },
   {
