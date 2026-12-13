@@ -503,7 +503,7 @@ export function Landing() {
                 <Link to="/app" className="cf-pill cf-pill-brand">Open shipwith</Link>
               ) : (
                 <>
-                  <a href="https://github.com/husam-07/drake" inert={scrolled} className={`cf-pill max-sm:hidden ${fold}`}>
+                  <a href="https://github.com/HUSAM-07/shipwith.si" inert={scrolled} className={`cf-pill max-sm:hidden ${fold}`}>
                     <GithubIcon size={15} /> Source
                   </a>
                   <Link to="/login" inert={scrolled} className={`cf-pill max-sm:hidden ${fold}`}>Log in</Link>
@@ -670,7 +670,7 @@ export function Landing() {
                   {[
                     ["Product", [["#product", "Overview"], ["#why", "Why shipwith"], ["#how", "How it works"], ["#features", "Features"]]],
                     ["Surfaces", [["/app", "Web app"], [MAC_DOWNLOAD, "Mac app"], ["#product", "Terminal"], ["#product", "Telegram"], ["#product", "Slack"]]],
-                    ["Resources", [["https://github.com/husam-07/drake", "Source"], ["/brand", "Brand"], ["/login", "Log in"], ["/signup", "Sign up"]]],
+                    ["Resources", [["https://github.com/HUSAM-07/shipwith.si", "Source"], ["/brand", "Brand"], ["/login", "Log in"], ["/signup", "Sign up"]]],
                     ["Legal", [["/privacy", "Privacy"], ["/terms", "Terms"]]],
                   ].map(([head, links]) => (
                     <div key={head as string}>
