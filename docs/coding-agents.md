@@ -205,7 +205,7 @@ The `shipwith` npm package is `apps/cli`, bundled by tsup with `@shipwith/core` 
    cd apps/cli && npx -y pnpm@10.28.0 pack && npm publish shipwith-0.3.0.tgz --access public
    ```
    npm asks you to approve with your passkey in the browser. Then `npm view shipwith dist-tags.latest` should show the version (right after publishing it can briefly show a placeholder).
-2. **Trusted publishing.** On npmjs.com → shipwith → Settings → Trusted publisher: GitHub Actions, repository `HUSAM-07/drake`, workflow `release-cli.yml`, environment `npm`. From then on no npm token exists anywhere.
+2. **Trusted publishing.** On npmjs.com → shipwith → Settings → Trusted publisher: GitHub Actions, repository `HUSAM-07/shipwith.si`, workflow `release-cli.yml`, environment `npm`. From then on no npm token exists anywhere.
 3. **Every release after that.** Bump `apps/cli/package.json`, merge, then push a tag: `git tag cli-v0.3.1 && git push origin cli-v0.3.1`. `.github/workflows/release-cli.yml` checks the tag matches the version, runs the tests, packs, installs the tarball in a clean folder and runs it, then publishes.
 4. **Protocol changes.** When the runner protocol changes, bump `RUNNER_PROTOCOL` in `packages/core/src/coding.ts`; the server tells older runners to update instead of misreading them.
 5. Deprecate the old name once: `npm deprecate drake-cli "Renamed to shipwith: npx shipwith@latest"`.
