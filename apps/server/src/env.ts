@@ -95,6 +95,8 @@ export interface AccountRow {
   name: string;
   settings: string;
   created_at: number;
+  /** 1 once someone proved they own `email` (Google / Apple sign-in); password signups start at 0. */
+  email_verified: number;
 }
 
 export interface AccountSettings {

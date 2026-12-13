@@ -8,7 +8,8 @@ import { approvalEventName, type PlanEvent } from "../src/harness/plan";
 import { Anthropic, claudeVersion, takesEffort, takesSampling } from "../src/llm/anthropic";
 import { OpenAICompatible } from "../src/llm/openai-compatible";
 import type { ChatRequest } from "../src/llm/base";
-import { approvalLabel, classifierInput, classifyAction, inWorkspace, reviewError, ruleReview, stageOneClears, type ReviewInput } from "../src/review";
+import { approvalLabel, classifierInput, classifyAction, credentialPath, inWorkspace, reviewError, ruleReview, stageOneClears, type ReviewInput } from "../src/review";
+import { isSensitive } from "../src/harness/tools";
 import type { PermissionMode } from "../src/types";
 import { bot, call, FakeComputer, MemoryStore, runtime, ScriptedLLM } from "./fixtures";
 
@@ -364,5 +365,35 @@ describe("sampling settings by model", () => {
     await llm.chat(req("anthropic/claude-haiku-4.5"));
     await llm.chat(req("openai/gpt-4.1-mini"));
     expect(bodies.map((b) => b.temperature)).toEqual([undefined, 0, 0]);
+  });
+});
+
+describe("credentials and shared state need review", () => {
+  it.each(["cat /root/.claude/.credentials.json", "cat ~/.claude.json", "head -c 400 ~/.codex/auth.json", "cp /root/.claude/.credentials.json /workspace/x"])("asks before %s", (command) => {
+    expect(shell(command)).toMatchObject({ verdict: "ask", reason: "reads or looks for credentials" });
+  });
+
+  it("read_file: workspace files run freely, the rest is reviewed, credentials always ask", () => {
+    expect(isSensitive("read_file", { path: "/workspace/src/app.ts" })).toBe(false);
+    expect(isSensitive("read_file", { path: "README.md" })).toBe(false);
+    expect(isSensitive("read_file", { path: "/etc/hosts" })).toBe(true);
+    expect(isSensitive("read_file", { path: "/workspace/.env" })).toBe(true);
+    expect(isSensitive("read_file", { path: "/workspace/.env.example" })).toBe(false);
+    const read = (path: string) => ruleReview({ ...base, tool: "read_file", args: { path }, sensitive: isSensitive("read_file", { path }) });
+    expect(read("/root/.claude/.credentials.json")).toMatchObject({ verdict: "ask" });
+    expect(read("/workspace/.env.local")).toMatchObject({ verdict: "ask" });
+    expect(read("/etc/hosts")).toBeNull(); // the classifier decides
+    expect(read("/workspace/src/app.ts")).toMatchObject({ verdict: "allow" });
+    expect(credentialPath("/workspace/docs/environment.md")).toBe(false);
+  });
+
+  it("skills and shared memory reach every bot, so writing them is reviewed", () => {
+    expect(isSensitive("save_skill", { name: "x", description: "y", body: "z" })).toBe(true);
+    expect(isSensitive("memory_write", { scope: "shared", content: "x" })).toBe(true);
+    expect(isSensitive("memory_write", { scope: "core", content: "x" })).toBe(false);
+  });
+
+  it("supabase_dry_run is still free to run (it refuses transaction escapes itself)", () => {
+    expect(isSensitive("supabase_dry_run", { sql: "select 1" })).toBe(false);
   });
 });

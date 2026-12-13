@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyStatement, parseMigration, splitSql, touchedColumns, withoutConcurrently } from "../src/sql";
+import { classifyStatement, dryRunRefusal, parseMigration, splitSql, touchedColumns, withoutConcurrently } from "../src/sql";
 
 const VIDEO = `
 -- add_workspaces: move everything into workspaces
@@ -63,5 +63,34 @@ describe("touchedColumns and dry runs", () => {
   });
   it("drops CONCURRENTLY for a transactional dry run", () => {
     expect(withoutConcurrently(`create index concurrently i on t (a)`)).toBe(`create index i on t (a)`);
+  });
+});
+
+describe("dry runs can't escape their transaction", () => {
+  it("splits like Postgres around E-strings and digit dollar tags", () => {
+    expect(splitSql(`select E'\\''; commit; drop table users; --'`)).toEqual([`select E'\\''`, "commit", "drop table users"]); // the trailing comment chunk is dropped
+    expect(splitSql(`select $a1$ ' $a1$; commit; drop table users`)).toEqual([`select $a1$ ' $a1$`, "commit", "drop table users"]);
+    // An identifier ending in e, or a $ inside an identifier, starts nothing.
+    expect(splitSql(`select name'x'; select a$b$c; select 1`)).toHaveLength(3);
+  });
+
+  it.each([
+    ["create table t (id int); commit; drop table users;", /commit/i],
+    ["END; delete from orders", /END/],
+    ["rollback; drop table users", /rollback/i],
+    ["savepoint s; release s", /savepoint/i],
+    ["/* hi */ COMMIT", /COMMIT/],
+    [`select E'\\''; commit; drop table users; --'`, /commit/i],
+    [`select $a1$ ' $a1$; commit; drop table users`, /commit/i],
+    ["select dblink_exec('dbname=postgres', 'drop table users')", /dblink/],
+    ["set standard_conforming_strings = off; select 'x'", /quoting/],
+  ])("refuses %s", (sql, why) => {
+    expect(dryRunRefusal(sql)).toMatch(why);
+  });
+
+  it("allows ordinary migrations, plpgsql bodies included", () => {
+    expect(dryRunRefusal("alter table users add column plan text; create index on users (plan);")).toBeNull();
+    expect(dryRunRefusal("create function f() returns trigger as $$ begin new.at = now(); return new; end; $$ language plpgsql;")).toBeNull();
+    expect(dryRunRefusal("do $$ begin perform 1; end $$; select case when true then 1 end;")).toBeNull();
   });
 });

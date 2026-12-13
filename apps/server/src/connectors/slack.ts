@@ -1,15 +1,19 @@
 // Slack connector (Events API + interactivity). Each account pastes its Slack app's bot
-// token and signing secret. Mention the bot in a channel or DM it; approvals arrive as buttons.
+// token and signing secret, then DMs the bot a one-time link code so it knows which Slack user is
+// the owner. Only the owner can talk to the bot or press its approval buttons: anyone else in the
+// workspace (guests and Slack Connect members included) is ignored.
 import { approvalLabel, id as newId, type Approval, type BotConfig } from "@shipwith/core";
 import { hmacSha256Hex, timingSafeEqual } from "../crypto";
 import type { Env } from "../env";
-import { getConnector, linkFor, resolveLinkBot } from "./store";
+import { getConnector, linkFor, putConnector, resolveLinkBot } from "./store";
 
 export interface SlackConfig {
   botToken: string;
   signingSecret: string;
   teamId?: string;
   botUserId?: string;
+  /** The Slack user who redeemed a link code: the only one the bot listens to. Unset means nobody yet. */
+  ownerUserId?: string;
 }
 
 export async function slackApi<T = any>(env: Env, token: string, method: string, body: Record<string, unknown>): Promise<T> {
@@ -81,6 +85,17 @@ export async function handleSlackEvent(env: Env, accountId: string, payload: any
   const channel: string = ev.channel;
   const threadTs: string = ev.thread_ts ?? ev.ts;
 
+  if (!ev.user || ev.user !== conn.config.ownerUserId) {
+    // Not the owner. In a DM they may be redeeming a link code from the web app; otherwise say
+    // nothing in channels and point DMs at the web app.
+    if (!isDm) return;
+    const code = text.match(/^link\s+([A-Za-z0-9]+)$/i)?.[1]?.toUpperCase();
+    if (code && ev.user && (await claimSlackOwner(env, accountId, conn, code, ev.user))) {
+      return slackSend(env, accountId, channel, "Linked to shipwith ✅ Only you can talk to this bot and approve its actions. Say `bots` to see who's here.");
+    }
+    return slackSend(env, accountId, channel, code ? "That link code is invalid or expired. Get a new one in shipwith → Connect apps → Slack." : "This is a private shipwith bot.");
+  }
+
   let link = await linkFor(env, accountId, "slack", channel);
   if (!link) {
     await env.DB.prepare(`INSERT OR IGNORE INTO links (id, account_id, kind, external_id, label, proactive, created_at) VALUES (?, ?, 'slack', ?, ?, 0, ?)`)
@@ -112,7 +127,22 @@ export async function handleSlackEvent(env: Env, accountId: string, payload: any
   });
 }
 
+/**
+ * Redeems a one-time Slack link code (made in the web app, so only the account holder has it) and
+ * makes `userId` the owner. Links made before, by whoever the bot listened to then, are dropped.
+ */
+async function claimSlackOwner(env: Env, accountId: string, conn: { config: SlackConfig; public: Record<string, unknown> }, code: string, userId: string): Promise<boolean> {
+  const used = await env.DB.prepare(`DELETE FROM link_codes WHERE code = ? AND account_id = ? AND kind = 'slack' AND expires_at > ?`).bind(code, accountId, Date.now()).run();
+  if (!used.meta.changes) return false;
+  if (conn.config.ownerUserId !== userId) await env.DB.prepare(`DELETE FROM links WHERE account_id = ? AND kind = 'slack'`).bind(accountId).run();
+  await putConnector(env, accountId, "slack", { ...conn.config, ownerUserId: userId }, { ...conn.public, ownerLinked: true });
+  return true;
+}
+
 export async function handleSlackInteractive(env: Env, accountId: string, payload: any): Promise<void> {
+  // Only the linked owner's clicks count: approval buttons are visible to everyone in the channel.
+  const conn = await getConnector<SlackConfig>(env, accountId, "slack");
+  if (!conn?.config.ownerUserId || payload.user?.id !== conn.config.ownerUserId) return;
   const action = payload.actions?.[0];
   // drake_* ids: buttons posted before the rename still work.
   if (!action || !/^(shipwith|drake)_(approve|reject)$/.test(String(action.action_id))) return;

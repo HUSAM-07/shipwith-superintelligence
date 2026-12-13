@@ -44,16 +44,20 @@ export function splitSql(script: string): string[] {
         else i++;
       }
     } else if (c === "'" || c === '"') {
+      // E'...' strings take backslash escapes (E'\'' is one quote). The E must start a token, not end an identifier.
+      const escapes = c === "'" && /[eE]/.test(script[i - 1] ?? "") && !/[\w$]/.test(script[i - 2] ?? "");
       i++;
       while (i < n) {
-        if (script[i] === c) {
+        if (escapes && script[i] === "\\") i += 2;
+        else if (script[i] === c) {
           if (script[i + 1] === c) i += 2; // doubled quote is an escaped quote
           else break;
         } else i++;
       }
       i++;
     } else if (c === "$") {
-      const tag = /^\$[A-Za-z_]*\$/.exec(script.slice(i))?.[0];
+      // $$ or $tag$ where the tag is an identifier (digits allowed after the first character).
+      const tag = /[\w$]/.test(script[i - 1] ?? "") ? undefined : /^\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$/.exec(script.slice(i))?.[0];
       if (tag) {
         const end = script.indexOf(tag, i + tag.length);
         i = end < 0 ? n : end + tag.length;
@@ -119,6 +123,24 @@ export function classifyStatement(sql: string): Statement {
 
 export function parseMigration(script: string): Statement[] {
   return splitSql(script).map(classifyStatement);
+}
+
+/**
+ * Why a script can't be dry-run, or null. A dry run wraps the script in BEGIN … ROLLBACK, so any
+ * statement that ends that transaction early (COMMIT; DROP TABLE …) would make what follows real,
+ * and dblink runs SQL on a second connection the rollback never touches. Settings that change how
+ * strings are quoted are refused too, because they'd make this splitter disagree with Postgres
+ * about where statements end.
+ */
+export function dryRunRefusal(script: string): string | null {
+  const TXN = /^(begin|start\s+transaction|commit|end|rollback|abort|savepoint|release|prepare\s+transaction)\b/i;
+  for (const st of splitSql(script)) {
+    const body = stripComments(st).trim();
+    if (TXN.test(body)) return `"${body.split(/\s+/).slice(0, 2).join(" ")}" isn't allowed in a dry run: the dry run controls the transaction itself.`;
+  }
+  if (/\bdblink/i.test(script)) return "dblink isn't allowed in a dry run: it runs SQL outside the transaction that gets rolled back.";
+  if (/standard_conforming_strings|backslash_quote/i.test(script)) return "Changing string quoting settings isn't allowed in a dry run.";
+  return null;
 }
 
 /** For a dry run inside a transaction: CONCURRENTLY can't run there, the plain form checks the same thing. */

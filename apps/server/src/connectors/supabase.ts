@@ -2,6 +2,7 @@
 // Everything SQL goes through POST /v1/projects/{ref}/database/query, which Supabase marks beta:
 // it returns the last statement's rows as a JSON array, or an error body with a message.
 import {
+  dryRunRefusal,
   parseMigration,
   touchedColumns,
   withoutConcurrently,
@@ -204,6 +205,8 @@ export async function supabaseQuery(q: Query, project: SupabaseProject, sql: str
 export async function dryRun(q: Query, sql: string): Promise<{ ok: true; statements: number } | { ok: false; error: string }> {
   const statements = parseMigration(sql);
   if (!statements.length) return { ok: false, error: "The migration is empty." };
+  const refused = dryRunRefusal(sql);
+  if (refused) return { ok: false, error: refused };
   try {
     await q(`begin;\n${statements.map((s) => withoutConcurrently(s.sql)).join(";\n")};\nrollback;`);
     return { ok: true, statements: statements.length };

@@ -54,9 +54,9 @@ export interface ProviderStatus {
   update?: boolean;
 }
 
-export async function providerStatuses(env: Env, account: { id: string; email: string }): Promise<Record<ApiProviderId, ProviderStatus>> {
+export async function providerStatuses(env: Env, account: { id: string; email: string; email_verified: number }): Promise<Record<ApiProviderId, ProviderStatus>> {
   const or = await getOpenRouterKey(env, account.id);
-  const shared = sharedKeyAllowed(env, account.email);
+  const shared = sharedKeyAllowed(env, account);
   const out = { openrouter: { connected: !!or || shared, sharedKey: shared, last4: or?.public.last4 ?? null } } as Record<ApiProviderId, ProviderStatus>;
   for (const p of ["anthropic", "openai", "xai", "litellm"] as const) {
     const row = await connectionForProvider(env, account.id, p);

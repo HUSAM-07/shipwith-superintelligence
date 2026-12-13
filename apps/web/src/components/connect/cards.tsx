@@ -226,13 +226,14 @@ export function TelegramCard() {
 export function SlackCard() {
   const { info, busy, run, load } = useConnectors();
   const [slack, setSlack] = useState({ botToken: "", signingSecret: "" });
+  const [slackCode, setSlackCode] = useState("");
   return (
           <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
             <div className="flex items-center gap-3">
               <IntegrationTile name="slack" size={44} />
               <div className="flex-1">
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Slack</h2>
-                <p className="text-[12.5px] text-muted-foreground">{info?.slack.configured ? `Connected to ${info.slack.team}` : "Team bots in your workspace. Mention them in a channel or DM them."}</p>
+                <p className="text-[12.5px] text-muted-foreground">{info?.slack.configured ? `Connected to ${info.slack.team}` : "Your bots in your workspace. DM them or mention them in a channel."}</p>
               </div>
               {info?.slack.configured && <span className="chip text-success"><Check size={12} /> connected</span>}
             </div>
@@ -251,13 +252,26 @@ export function SlackCard() {
               <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
                 <input className="input font-mono text-[12.5px]" placeholder="xoxb-…" value={slack.botToken} onChange={(e) => setSlack({ ...slack, botToken: e.target.value })} />
                 <input className="input font-mono text-[12.5px]" placeholder="Signing secret" value={slack.signingSecret} onChange={(e) => setSlack({ ...slack, signingSecret: e.target.value })} />
-                <button className="btn btn-primary h-10" disabled={!slack.botToken || !slack.signingSecret || busy === "slack"} onClick={() => run("slack", async () => { await api.setupSlack(slack.botToken.trim(), slack.signingSecret.trim()); setSlack({ botToken: "", signingSecret: "" }); })}>Connect</button>
+                <button className="btn btn-primary h-10" disabled={!slack.botToken || !slack.signingSecret || busy === "slack"} onClick={() => run("slack", async () => { const r = await api.setupSlack(slack.botToken.trim(), slack.signingSecret.trim()); setSlackCode(r.code); setSlack({ botToken: "", signingSecret: "" }); })}>Connect</button>
               </div>
             ) : (
               <>
+                {slackCode ? (
+                  <div className="space-y-2">
+                    <p className="text-[13px] text-foreground-2">DM the bot this message from your own Slack account. It answers only you, so nobody else in the workspace can use your bots or approve their actions.</p>
+                    <CopyField label="Send to the bot in a DM" value={`link ${slackCode}`} />
+                  </div>
+                ) : (
+                  <>
+                    {!info.slack.ownerLinked && <p className="text-[13px] text-foreground-2">Link your Slack account to start: the bot ignores everyone until you do.</p>}
+                    <button className={`btn w-full ${info.slack.ownerLinked ? "btn-outline" : "btn-accent"}`} onClick={() => run("sllink", async () => setSlackCode((await api.slackLink()).code))}>
+                      {info.slack.ownerLinked ? "Link a different Slack account" : "Link your Slack account"}
+                    </button>
+                  </>
+                )}
                 <Links info={info.slack} kind="slack" onChange={load} />
                 <p className="text-[12px] text-muted-foreground">In a channel: <span className="font-mono">@shipwith use &lt;handle&gt;</span> binds a bot to that channel.</p>
-                <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" onClick={() => run("sldel", () => api.removeConnector("slack") as Promise<any>)}>Disconnect Slack</button>
+                <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" onClick={() => run("sldel", async () => { await api.removeConnector("slack"); setSlackCode(""); })}>Disconnect Slack</button>
               </>
             )}
           </section>

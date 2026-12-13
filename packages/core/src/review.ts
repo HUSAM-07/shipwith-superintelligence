@@ -48,6 +48,13 @@ const HARD_DENY: { pattern: RegExp; reason: string }[] = [
 const cmd = (name: string) => new RegExp(`(?:^|[;&|(\`]\\s*|\\$\\(\\s*|\\b(?:sudo|xargs|exec|nohup|time|then|do)\\s+(?:-\\S+\\s+)*)${name}(?![\\w-])`, "im");
 
 /** Known-harmful shell actions: Auto mode asks before these without consulting the model. */
+/**
+ * Files that hold credentials: cloud and package-registry logins, SSH keys, and the coding agents'
+ * own sign-ins (Claude Code's ~/.claude/.credentials.json and ~/.claude.json, Codex's auth.json).
+ */
+export const CREDENTIAL_FILE =
+  /\.aws\/credentials|\.netrc\b|\.npmrc\b|\.pypirc\b|\.git-credentials|\.docker\/config\.json|\.kube\/config|\.config\/gcloud|\.config\/gh\/hosts|id_(?:rsa|ed25519|ecdsa)\b|\.pem\b|\.p12\b|\.credentials\.json\b|\.claude\.json\b|\.codex\/auth\.json\b|\/proc\/\S*\/environ/;
+
 const HARMFUL: { patterns: RegExp[]; reason: string }[] = [
   {
     reason: "deletes files",
@@ -103,7 +110,7 @@ const HARMFUL: { patterns: RegExp[]; reason: string }[] = [
       cmd("printenv"),
       cmd("export\\s+-p"),
       /\b(?:cat|less|more|head|tail|bat|strings|xxd|od|source|grep|rg)\b[^;&|]*(?:^|[\s/'"])\.env(?!\.(?:example|sample|template|dist)\b)(?:\.[\w-]+)?(?=$|[\s'";|&])/m,
-      /\.aws\/credentials|\.netrc\b|\.npmrc\b|\.pypirc\b|\.git-credentials|\.docker\/config\.json|\.kube\/config|\.config\/gcloud|\.config\/gh\/hosts|id_(?:rsa|ed25519|ecdsa)\b|\.pem\b|\.p12\b/,
+      CREDENTIAL_FILE,
       // Searching where secrets live (home, /etc, config, env files), not the project's own code.
       /\b(?:grep|rg|ag|ack|find|locate)\b[^;&|]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|private[_-]?key)[^;&|]*(?:~|\$HOME|\/home\/|\/root\b|\/etc\/|\.config|\.env\b|\/proc\/)/i,
       cmd("gh\\s+auth\\s+token"),
@@ -163,6 +170,13 @@ const SAFE_SHELL = /^\s*(ls|pwd|cat|head|tail|wc|echo|date|whoami|uname|which|gr
 const INSTALL_DECLARED = /^\s*(npm\s+(?:ci|install|i)|pnpm\s+(?:install|i)(?:\s+--frozen-lockfile)?|yarn(?:\s+install)?(?:\s+--frozen-lockfile)?|bun\s+install|pip3?\s+install\s+-r\s+[\w./-]+|poetry\s+install|uv\s+sync|bundle\s+install|go\s+mod\s+download|cargo\s+fetch)\s*$/;
 
 /** Inside the agent's own work area: relative paths, or under /workspace, with no way out via "..". */
+/** A path read_file must not open without asking: a credential file or a .env (examples excepted). */
+export function credentialPath(path: string): boolean {
+  const p = path.trim();
+  const base = p.split("/").pop() ?? "";
+  return CREDENTIAL_FILE.test(p) || (/^\.env(?:\.[\w-]+)?$/.test(base) && !/^\.env\.(?:example|sample|template|dist)$/.test(base));
+}
+
 export function inWorkspace(path: string): boolean {
   const p = path.trim();
   if (!p || p.startsWith("~") || p.split("/").includes("..")) return false;
@@ -193,6 +207,8 @@ export function ruleReview(input: ReviewInput): ReviewResult | null {
   // Email goes out under the user's name: always their call, never the classifier's.
   if (tool === "gmail_send") return { verdict: "ask", reason: "sending email always needs your approval", by: "rule" };
   if (tool === "supabase_apply_migration") return { verdict: "ask", reason: "changes the database schema", by: "rule" };
+  // Only sensitive (outside the workspace, or a credential file) reads get here: secrets are the user's call.
+  if (tool === "read_file" && typeof args.path === "string" && credentialPath(args.path)) return { verdict: "ask", reason: "reads a file that holds credentials", by: "rule" };
   if (tool === "write_file" && typeof args.path === "string") {
     if (/\.git\/hooks\//.test(args.path)) return { verdict: "ask", reason: "a git hook runs code on every commit", by: "rule" };
     if (inWorkspace(args.path)) return { verdict: "allow", reason: "edits a file in the workspace", by: "rule" };
