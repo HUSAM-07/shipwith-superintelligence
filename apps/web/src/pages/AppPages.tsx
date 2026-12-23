@@ -9,7 +9,7 @@ import { Markdown } from "../components/Markdown";
 import { Avatar, clock, Empty, Field, Segmented, Thinking } from "../components/ui";
 import { api } from "../lib/api";
 import { takeOpenRouterVerifier } from "../lib/openrouter";
-import { actions, toast, useStore } from "../lib/store";
+import { actions, toast, useStore, watchChat } from "../lib/store";
 
 /** iOS-style large title header. */
 export function PageHeader({ title, sub, icon, actions: right }: { title: string; sub?: string; icon: ReactNode; actions?: ReactNode }) {
@@ -71,6 +71,7 @@ export function GroupPage() {
   const navigate = useNavigate();
   useEffect(() => {
     if (id) actions.loadGroup(id).catch(() => {});
+    return watchChat(id);
   }, [id]);
   const members = group ? group.botIds.map((b) => bots[b]).filter(Boolean) : [];
   const mentions = useMemo<Mention[]>(() => members.map((m) => ({ name: m.handle, description: m.name, icon: <Avatar bot={m} size={18} /> })), [members.map((m) => m.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -146,13 +147,17 @@ export function GroupPage() {
         </div>
       </div>
       <Composer
+        key={group.id}
+        draftKey={`group:${group.id}`}
         placeholder={`Message ${group.name}, @ to mention one of them`}
         mentions={mentions}
         onSend={async (t) => {
           try {
             await api.sendGroup(group.id, t);
+            return true;
           } catch (err) {
-            toast((err as Error).message, "err");
+            toast(`Not sent: ${(err as Error).message}`, "err");
+            return false;
           }
         }}
       />
@@ -416,16 +421,28 @@ export function CliApprovePage() {
   const valid = useMemo(() => /^[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(code.trim()), [code]);
   // Show which terminal is asking before anyone approves it (a link alone could be a phishing lure).
   useEffect(() => {
-    if (!valid) return setWho(null);
-    api.cliRequest(code.trim()).then(setWho, () => setWho("unknown"));
+    setWho(null); // what's shown, and what Approve acts on, is always for the code in the box
+    if (!valid) return;
+    let live = true;
+    api.cliRequest(code.trim()).then(
+      (r) => live && setWho(r),
+      () => live && setWho("unknown"),
+    );
+    return () => {
+      live = false;
+    };
   }, [code, valid]);
+  const [deciding, setDeciding] = useState(false);
   const decide = async (approve: boolean) => {
+    setDeciding(true);
     try {
       if (approve) await api.approveCli(code.trim());
       else await api.denyCli(code.trim());
       setDone(approve ? "approved" : "denied");
     } catch (e) {
       toast((e as Error).message, "err");
+    } finally {
+      setDeciding(false);
     }
   };
   const known = who && who !== "unknown" ? who : null;
@@ -441,7 +458,7 @@ export function CliApprovePage() {
         ) : (
           <>
             <p className="mt-2 text-sm text-muted-foreground">Check the code matches the one in your terminal.</p>
-            <input className="input mt-4 text-center font-mono text-lg tracking-widest uppercase" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-1234" />
+            <input className="input mt-4 text-center font-mono text-lg tracking-widest uppercase" value={code} disabled={deciding} aria-label="Code from your terminal" onChange={(e) => setCode(e.target.value)} placeholder="ABCD-1234" />
             {known && (
               <div className="mt-4 rounded-xl bg-background px-4 py-3 text-left text-[13px] ring-1 ring-border">
                 <div className="font-medium">
@@ -456,10 +473,10 @@ export function CliApprovePage() {
             )}
             {who === "unknown" && <p className="mt-3 text-[13px] text-destructive">That code has expired or was already used.</p>}
             <div className="mt-4 grid grid-cols-2 gap-2">
-              <button className="btn btn-outline" disabled={!known} onClick={() => decide(false)}>
+              <button className="btn btn-outline" disabled={!known || deciding} onClick={() => decide(false)}>
                 Deny
               </button>
-              <button className="btn btn-primary" disabled={!known} onClick={() => decide(true)}>
+              <button className="btn btn-primary" disabled={!known || deciding} onClick={() => decide(true)}>
                 Approve
               </button>
             </div>

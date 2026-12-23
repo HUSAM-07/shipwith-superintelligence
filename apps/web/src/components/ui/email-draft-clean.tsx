@@ -34,7 +34,8 @@ export type EmailDraftProps = {
   link?: { label: string; href: string } | null;
   /** May return a promise: the card shows "Sending" until it settles. */
   onSend?: (email: { to: DraftContact; body: string; attachment: string | null }) => void | Promise<unknown>;
-  onDiscard?: () => void;
+  /** A promise that fails brings the draft back. */
+  onDiscard?: () => void | Promise<unknown>;
   className?: string;
   /** shipwith: false when the text can't change any more (an agent's approval request). */
   editable?: boolean;
@@ -103,6 +104,10 @@ export function EmailDraft({
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState(false);
   const [phase, setPhase] = useState<Phase>(initialPhase);
+  // Settled from outside (sent or declined on another device).
+  useEffect(() => {
+    if (initialPhase !== "draft") setPhase(initialPhase);
+  }, [initialPhase]);
   const [toneKey, setToneKey] = useState(0);
   const inner = useRef<HTMLDivElement>(null);
   const outer = useSmoothHeight(inner);
@@ -181,7 +186,8 @@ export function EmailDraft({
   const discard = () => {
     setEditing(false);
     setPhase("discarded");
-    onDiscard?.();
+    const result = onDiscard?.();
+    if (result) result.catch(() => setPhase("draft"));
   };
 
   const undo = () => setPhase("draft");

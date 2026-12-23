@@ -54,6 +54,21 @@ describe("agent runs", () => {
     expect(shown).not.toContain("Too late.");
   });
 
+  it("a message sent again is answered the same, and stored once", async () => {
+    const { u, bot } = await withBot();
+    await inside(botOf(bot.id), (o) => o.insertRun(run(bot.id)));
+    const send = () => u.api("POST", `/api/bots/${bot.id}/messages`, { text: "once", clientId: "c1" });
+    const [a, b] = await Promise.all([send(), send()]);
+    expect(a.json.entry.wake.clientId).toBe("c1");
+    expect(b.json.entry.id).toBe(a.json.entry.id);
+    const list = (await u.api("GET", `/api/bots/${bot.id}/messages`)).json as { text: string }[];
+    expect(list.filter((m) => m.text === "once")).toHaveLength(1);
+    // Taken back, then sent again by a retry: it stays taken back.
+    const [note] = (await u.api("GET", `/api/bots/${bot.id}/inbox`)).json as { id: string }[];
+    await u.api("DELETE", `/api/bots/${bot.id}/inbox/${note.id}`);
+    expect((await send()).json).toMatchObject({ entry: null, queued: false });
+  });
+
   it("goes back to running the moment its last approval is decided, not while another waits", async () => {
     const { bot } = await withBot();
     await inside(botOf(bot.id), async (o, sql) => {

@@ -519,9 +519,19 @@ export class BotAgent extends DurableObject<Env> {
 
   // ================================================================ inbox / router
 
-  async postUserMessage(input: { text: string; attachments?: Attachment[]; surface: Surface; author?: string; replyTo?: ReplyTarget | null; thread?: string; dedupeKey?: string }) {
+  async postUserMessage(input: { text: string; attachments?: Attachment[]; surface: Surface; author?: string; replyTo?: ReplyTarget | null; thread?: string; dedupeKey?: string; clientId?: string }) {
     // Messaging an archived agent brings it back.
     if (this.archived) await this.unarchive();
+    const dedupeKey = input.dedupeKey ?? (input.clientId ? `client:${input.clientId}` : undefined);
+    // Sent again because the first answer got lost: answer the same, store nothing. No await from here
+    // to the inbox row, so two copies at once can't both get through.
+    const before = dedupeKey ? this.sql.exec<InboxRow>(`SELECT * FROM inbox WHERE dedupe_key = ?`, dedupeKey).toArray()[0] : undefined;
+    if (before) {
+      const entryId = before.meta ? (JSON.parse(before.meta) as { entryId?: string }).entryId : undefined;
+      const row = entryId ? this.sql.exec<TranscriptRow>(`SELECT * FROM transcript WHERE id = ?`, entryId).toArray()[0] : undefined;
+      // No entry: it was taken back, or the chat was cleared.
+      return { entry: row ? this.rowToEntry(row) : null, runId: before.run_id, queued: before.status === "pending" };
+    }
     const thread = input.thread ?? "dm";
     const entry = this.appendEntry({
       runId: null,
@@ -532,7 +542,7 @@ export class BotAgent extends DurableObject<Env> {
       author: input.author ?? null,
       surface: input.surface,
       visible: true,
-      wake: { kind: "user_message", surface: input.surface, at: Date.now(), author: input.author },
+      wake: { kind: "user_message", surface: input.surface, at: Date.now(), author: input.author, ...(input.clientId ? { clientId: input.clientId } : {}) },
       attachments: input.attachments?.length ? input.attachments : null,
     });
     this.emitNow({ type: "message", botId: this.config().id, entry });
@@ -544,7 +554,7 @@ export class BotAgent extends DurableObject<Env> {
       author: input.author,
       thread,
       replyTo: input.replyTo ?? { kind: input.surface === "cli" ? "cli" : "web" },
-      dedupeKey: input.dedupeKey ?? `msg:${entry.id}`,
+      dedupeKey: dedupeKey ?? `msg:${entry.id}`,
       meta: { entryId: entry.id },
     });
     return { entry, runId: r.runId, queued: r.queued };

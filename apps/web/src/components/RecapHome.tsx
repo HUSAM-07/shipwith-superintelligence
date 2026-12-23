@@ -70,7 +70,10 @@ export function RecapHome({ events, sources }: ReturnType<typeof useRecap>) {
     if ("note" in src) return open(src.note);
     if (action === "review") return navigate(`/app/bot/${src.approval.botId}`);
     return actions.decide(src.approval, "approve").then(
-      () => setHandled((h) => [...h, e]),
+      (r) => {
+        if (r.status !== "approved") throw new Error(r.status); // it had expired or was answered elsewhere, and leaves the list
+        setHandled((h) => [...h, e]);
+      },
       (err: Error) => {
         toast(err.message, "err");
         throw err; // the card goes back to Allow

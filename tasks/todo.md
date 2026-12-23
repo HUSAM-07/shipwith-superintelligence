@@ -18,14 +18,16 @@ House style: a pure transition table plus one guarded writer, as in `packages/co
 - [x] `apps/server/test/states.test.ts` covers each race.
 
 ## Phase 2: session, socket and sending (web)
-- [ ] Sign-out and session expiry drop all cached account data and close the socket. (v)
-- [ ] CLI approval page ignores late lookups for another code.
-- [ ] Socket: idle, ticketing, opening, syncing, live, waiting. Resync after open, including runs and drafts;
-      heartbeat check; reconnect on online or tab visible.
-- [ ] Outbox: sending, failed (Retry, same clientId), sent. Drafts kept per conversation. (v)
-- [ ] Approval card: pending, deciding, approved, denied, expired, failed, all from the server's answer.
-- [ ] Composer: empty, uploading, uploadFailed, ready. Interrupt only after a send succeeds.
-- [ ] Onboarding: one sequence, finished only by a working connection.
+- [x] `lib/session.ts`: one account per page load. Sign-out, an expired session or another tab's sign-in reloads
+      the page and clears what the browser kept of the account. A late 401 for an older token is ignored.
+- [x] CLI approval page: the request shown, and what Approve acts on, is always for the code in the box.
+- [x] `lib/socket.ts`: idle, ticketing, opening, syncing, live, waiting. Reloads after open, holding events until
+      that's in; a missed pong reconnects; so does coming back online or to the tab.
+- [x] `lib/unsent.ts`: outbox (sending, failed with Retry, same clientId) and a draft per conversation, both kept
+      over a reload. The server answers a repeated clientId with the first message, stored once.
+- [x] Approvals: pending, deciding, failed, then what the server says (approved, denied, expired), on every surface.
+- [x] Composer: empty, uploading, upload_failed, ready. Send now interrupts only once the message is in.
+- [x] Onboarding: this Mac, its CLIs, then a model; finished by a working connection or Skip, per account.
 
 ## Phase 3: speed
 Baseline (gzip): entry 160 KB, AppShell 125 KB, shared `spinner` chunk 96 KB, CSS 50 KB; 5.6 MB precached.

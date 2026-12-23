@@ -317,6 +317,7 @@ export function BrandPage() {
               <div className="rounded-[26px] bg-background p-2 ring-1 ring-border">
                 <AttachmentStrip
                   onRemove={() => {}}
+                  onRetry={() => {}}
                   items={[
                     { key: "a", name: "brief.pdf", progress: 100, attachment: { id: "fil_a", kind: "file", name: "brief.pdf", mime: "application/pdf", size: 1, url: "#" } },
                     { key: "b", name: "q3-numbers.xlsx", progress: 57 },

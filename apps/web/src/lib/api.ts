@@ -4,7 +4,7 @@ import type { AuthFlow, Catalog, ConnectionStatus, DriverFamily, LinkView, Model
 import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Notification, NotificationCategory, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
-const TOKEN_KEY = "shipwith.token";
+export const TOKEN_KEY = "shipwith.token";
 /** Where the token lived before the rename; read once and moved. */
 const LEGACY_TOKEN_KEY = "drake.token";
 
@@ -43,17 +43,23 @@ export class ApiError extends Error {
   }
 }
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** The server refused this token. Only the one in use ends the session: a late answer to an older one doesn't sign you out. */
+function refused(token: string | null) {
+  if (token === getToken()) window.dispatchEvent(new Event("shipwith:unauthorized"));
+}
+
+async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const token = getToken();
   const res = await fetch(path, {
     method,
     headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   });
   const text = await res.text();
   const json = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/exchange") window.dispatchEvent(new Event("shipwith:unauthorized"));
+    if (res.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/exchange") refused(token);
     throw new ApiError(res.status, json?.error ?? "error", json?.detail, json && typeof json === "object" ? json : {});
   }
   return json as T;
@@ -65,7 +71,7 @@ async function bytes(path: string): Promise<ArrayBuffer> {
   const res = await fetch(path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
   if (!res.ok) {
     const json = await res.json().catch(() => null);
-    if (res.status === 401) window.dispatchEvent(new Event("shipwith:unauthorized"));
+    if (res.status === 401) refused(token);
     throw new ApiError(res.status, json?.error ?? "error", json?.detail);
   }
   return res.arrayBuffer();
@@ -249,7 +255,7 @@ export const api = {
   messages: (id: string, opts: { before?: number; activity?: boolean } = {}) =>
     req<Entry[]>("GET", `/api/bots/${id}/messages?limit=150${opts.before ? `&before=${opts.before}` : ""}${opts.activity ? "&activity=1" : ""}`),
   send: (id: string, text: string, clientId: string, attachments: Attachment[] = []) =>
-    req<{ entry: Entry; runId: string | null; queued: boolean }>("POST", `/api/bots/${id}/messages`, { text, clientId, surface: "web", attachments: attachments.map((a) => a.id) }),
+    req<{ entry: Entry | null; runId: string | null; queued: boolean }>("POST", `/api/bots/${id}/messages`, { text, clientId, surface: "web", attachments: attachments.map((a) => a.id) }, AbortSignal.timeout(30_000)),
   /** Uploads an attachment (a prepared image or any file), reporting progress from 0 to 100. XHR, since fetch can't report upload progress. */
   upload: (file: PreparedImage | { blob: Blob; name: string }, onProgress?: (percent: number) => void): Promise<Attachment> =>
     new Promise((resolve, reject) => {

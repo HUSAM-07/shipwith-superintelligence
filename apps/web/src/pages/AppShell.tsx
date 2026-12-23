@@ -7,7 +7,7 @@ import { ChatView } from "../components/Chat";
 import { RecapHome, useRecap } from "../components/RecapHome";
 import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
 import { DesktopRunnerPrompt } from "../components/DesktopRunnerPrompt";
-import { MachineSetupSheet } from "../components/MachineSetup";
+import { MachineSetupSheet, useMachineSetupOpen } from "../components/MachineSetup";
 import { ConnectOnboarding } from "../components/connect/ConnectOnboarding";
 import { desktop, SIGN_IN } from "../lib/desktop";
 import { Sidebar } from "../components/Sidebar";
@@ -18,8 +18,9 @@ import { useMediaQuery, XL } from "../lib/useMediaQuery";
 import { NewProjectDialog, ProjectPage } from "./ProjectPage";
 import { Thinking } from "../components/ui";
 import { morphSpring } from "../lib/motion";
-import { api, ApiError, getToken, setToken } from "../lib/api";
-import { actions, disconnect, useStore } from "../lib/store";
+import { api, ApiError, getToken } from "../lib/api";
+import { endSession, watchSession } from "../lib/session";
+import { actions, useStore, watchConnection } from "../lib/store";
 import { CliApprovePage, ComputerPage, GroupPage, InboxPage, OpenRouterCallbackPage, SkillsPage } from "./AppPages";
 import { SECTIONS, SettingsModal, type SectionId } from "../components/settings/SettingsModal";
 import { APPS, type AppId } from "../components/settings/Marketplace";
@@ -102,6 +103,8 @@ export function AppShell() {
   const [newGroup, setNewGroup] = useState<string[] | null>(null);
   const [palette, setPalette] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [macAnswered, setMacAnswered] = useState(!desktop);
+  const settingUp = useMachineSetupOpen();
   const navigate = useNavigate();
   const location = useLocation();
   const firstBot = useStore((s) => Object.values(s.bots).filter((b) => !b.hidden).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.createdAt - b.createdAt)[0]?.id);
@@ -123,25 +126,22 @@ export function AppShell() {
   const logout = useCallback(async () => {
     // The Mac app's runner signs out with you: revoke it on the server, then forget it on this Mac.
     if (desktop) {
-      const { runnerId } = await desktop.runner.status();
+      const runner = desktop.runner;
+      const { runnerId } = await runner.status().catch(() => ({ runnerId: null }));
       if (runnerId) await api.forgetRunner(runnerId).catch(() => {});
-      await desktop.runner.unpair();
+      await runner.unpair().catch(() => {});
     }
     await api.logout().catch(() => {});
-    setToken(null);
-    disconnect();
-    navigate(SIGN_IN);
-  }, [navigate]);
+    endSession(SIGN_IN);
+  }, []);
 
   useEffect(() => {
     if (!getToken()) {
       navigate(`${SIGN_IN}?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
       return;
     }
-    const onUnauthorized = () => {
-      setToken(null);
-      navigate(SIGN_IN, { replace: true });
-    };
+    const onUnauthorized = () => endSession(SIGN_IN);
+    const unwatch = [watchSession(SIGN_IN), watchConnection()];
     // Only a rejected token signs you out. Offline or a server hiccup keeps you signed in and
     // retries, so the installed app can open without a connection.
     let booted = false;
@@ -161,6 +161,7 @@ export function AppShell() {
     window.addEventListener("shipwith:retry", start);
     window.addEventListener("online", start);
     return () => {
+      unwatch.forEach((f) => f());
       window.removeEventListener("shipwith:unauthorized", onUnauthorized);
       window.removeEventListener("shipwith:retry", start);
       window.removeEventListener("online", start);
@@ -236,9 +237,10 @@ export function AppShell() {
       <NewProjectDialog open={newProject} onClose={() => setNewProject(false)} />
       <NewGroupDialog open={newGroup !== null} preselect={newGroup ?? []} onClose={() => setNewGroup(null)} />
       <CommandPalette open={palette} onClose={() => setPalette(false)} onNewBot={() => setNewBot(true)} />
-      {desktop && <DesktopRunnerPrompt />}
+      {desktop && <DesktopRunnerPrompt onAnswered={() => setMacAnswered(true)} />}
       {desktop && <MachineSetupSheet />}
-      {!inSettings && <ConnectOnboarding />}
+      {/* One question at a time: this Mac, then its CLIs, then a model. */}
+      <ConnectOnboarding hold={inSettings || !macAnswered || settingUp} />
       {inSettings && <SettingsModal section={section} app={app} sub={section === "models" ? (rawApp ?? null) : null} onClose={closeSettings} />}
     </SidebarProvider>
     </TooltipProvider>

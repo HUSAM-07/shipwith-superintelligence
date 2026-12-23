@@ -42,7 +42,7 @@ import { SetupCard } from "./MachineSetup";
 import { useBotActions } from "./BotActions";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
-import { AttachmentStrip, SentAttachments, type PendingAttachment } from "./chat/ComposerAttachments";
+import { AttachmentStrip, SentAttachments } from "./chat/ComposerAttachments";
 import { useChatAttachments } from "../lib/preview";
 import { ComposerStatus } from "./chat/ComposerStatus";
 import { RunStatus } from "./chat/RunStatus";
@@ -50,8 +50,8 @@ import { ShareMenu } from "./chat/ShareMenu";
 import { approvalLabel, isSetupCardData, isWidgetData, type SetupCardData, joinDriverId, LEGACY_PROVIDERS, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
-import { ACCEPTED_IMAGES, prepareImage } from "../lib/images";
-import { actions, freshIds, toast, useStore } from "../lib/store";
+import { actions, freshIds, toast, useStore, watchChat } from "../lib/store";
+import { addAttachment, addFiles, composerState, removeFile, restoreDraft, takeDraft, updateDraft, uploadFile, useDraft, type OutboxItem } from "../lib/unsent";
 import { providerLabel } from "../lib/models";
 import { EmailCard } from "./EmailCard";
 import { FilePreviewModal } from "./files/FilePreview";
@@ -202,14 +202,21 @@ function ToolStep({ call, result }: { call: ToolCall; result?: Entry }) {
 /** An argument's value as one line of text (objects as JSON). */
 const argText = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 
+const CARD_STATUS = { pending: "pending", approved: "approved", rejected: "denied", expired: "expired" } as const;
+
 /**
  * A tool call waiting for the person: agentsUI's Approval Card. The arguments read as labelled rows
  * instead of a JSON dump, ⌘↵ allows and Esc denies once the card has focus, and an unattended request
- * counts down to the moment the server expires it.
+ * counts down to the moment the server expires it. The card shows what the server says became of it
+ * (allowed, not allowed, expired), and an answer that didn't get there keeps it open to try again.
  */
 export function ApprovalCard({ approval, compact }: { approval: Approval; compact?: boolean }) {
   const bot = useStore((s) => s.bots[approval.botId]);
+  const decision = useStore((s) => s.decisions[approval.id]);
+  const settled = useStore((s) => s.settled[approval.id]?.status);
   const meta = toolMeta(approval.tool);
+  // Failures show on the card itself, from the store.
+  const decide = (answer: "approve" | "reject") => void actions.decide(approval, answer).catch(() => {});
   // The server expires unattended requests on its own clock, so the card counts to that moment and never pauses.
   const [expiresIn] = useState(() => (approval.unattended ? Math.max(0, Math.ceil((approval.expiresAt - Date.now()) / 1000)) : 0));
   const shell = approval.tool === "shell";
@@ -222,6 +229,8 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
   return (
     <motion.div layout initial={{ opacity: 0, scale: 0.97, y: 6 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={spring}>
       <AgentsApprovalCard
+        status={CARD_STATUS[settled ?? approval.status]}
+        busy={decision?.phase === "deciding"}
         title={compact ? `Allow ${bot?.name ?? "this bot"} to ${meta.verb}?` : `${bot?.name ?? "A bot"} wants to ${meta.verb}`}
         description={`${approvalLabel(approval)} · ${approval.tool}`}
         icon={compact || !bot ? meta.icon : <Avatar bot={bot} size={20} />}
@@ -229,6 +238,11 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
           <div className="space-y-2">
             {shell && <pre className="max-h-40 overflow-auto rounded-lg bg-muted p-3 font-mono text-[12.5px] whitespace-pre-wrap text-foreground">{String(approval.args.command)}</pre>}
             <p className="text-[13px] text-muted-foreground">{approval.reason}</p>
+            {decision?.phase === "failed" && (
+              <p role="alert" className="text-[13px] text-destructive">
+                Your answer didn't go through: {decision.error} Try again.
+              </p>
+            )}
           </div>
         }
         details={details}
@@ -237,10 +251,10 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
         allowAlways={false}
         approveLabel="Allow"
         denyLabel="Don't Allow"
-        onApprove={() => actions.decide(approval, "approve")}
+        onApprove={() => decide("approve")}
         onDeny={({ reason }) => {
           // On timeout the server has already expired it; only a person's "no" is sent.
-          if (reason === "user") actions.decide(approval, "reject").catch((e: Error) => toast(e.message, "err"));
+          if (reason === "user") decide("reject");
         }}
       />
     </motion.div>
@@ -272,7 +286,7 @@ function BotHeader({ bot, onTogglePanel, panelOpen, onStartGroup, rows }: { bot:
       <div className="flex-1" />
       <AnimatePresence>
         {active && (
-          <motion.button key="stop" {...materialize} type="button" onClick={() => api.cancelRun(bot.id, run.id)} className="pointer-events-auto mr-1 inline-flex h-9 items-center gap-1.5 rounded-full bg-muted px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-secondary" title="Stop the current run">
+          <motion.button key="stop" {...materialize} type="button" onClick={() => actions.interrupt(bot.id)} className="pointer-events-auto mr-1 inline-flex h-9 items-center gap-1.5 rounded-full bg-muted px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-secondary" title="Stop the current run">
             <Square size={11} weight="fill" /> Stop
           </motion.button>
         )}
@@ -323,7 +337,7 @@ function BotHeader({ bot, onTogglePanel, panelOpen, onStartGroup, rows }: { bot:
 function transcriptMarkdown(bot: BotSummary, rows: Row[]): string {
   const out: string[] = [];
   for (const r of rows) {
-    if (r.kind === "user" && r.entry.text) out.push(`**You:** ${r.entry.text}`);
+    if (r.kind === "user" && r.entry.text && !r.unsent) out.push(`**You:** ${r.entry.text}`);
     else if (r.kind === "assistant") out.push(`**${bot.name}:** ${r.entry.text}`);
     else if (r.kind === "send") out.push(`**${bot.name}:** ${r.text}`);
   }
@@ -333,7 +347,8 @@ function transcriptMarkdown(bot: BotSummary, rows: Row[]): string {
 // ---------------------------------------------------------------- feed
 
 type Row =
-  | { kind: "user"; entry: Entry }
+  /** `unsent`: the server hasn't confirmed it yet. */
+  | { kind: "user"; entry: Entry; unsent?: OutboxItem }
   | { kind: "wake"; entry: Entry }
   | { kind: "assistant"; entry: Entry; bot: BotSummary }
   | { kind: "send"; entry: Entry; text: string; bot: BotSummary }
@@ -349,6 +364,13 @@ type Row =
   | { kind: "note"; entry: Entry };
 
 const SUPABASE_STATUS_TOOLS = new Set(["supabase_schema", "supabase_dry_run", "supabase_query"]);
+
+/** A message on its way (or that failed), as a row after everything the server has. */
+const unsentRow = (item: OutboxItem, botId: string): Row => ({
+  kind: "user",
+  unsent: item,
+  entry: { id: item.id, botId, thread: "dm", kind: "user", role: "user", text: item.text, attachments: item.attachments, visible: true, surface: "web", createdAt: item.createdAt },
+});
 
 function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Row[] {
   const results = new Map<string, Entry>();
@@ -366,11 +388,13 @@ function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Ro
       for (const c of (e.toolCalls ?? []).filter((c) => c.function.name !== "send_to_user" && c.function.name !== "tool_search")) {
         const last = rows[rows.length - 1];
         const result = results.get(c.id);
-        const approval = approvals.find((a) => a.toolCallId === c.id);
+        // Once decided, a card stays until the call it was about has its result.
+        const found = approvals.find((a) => a.toolCallId === c.id);
+        const approval = found?.status === "pending" || !result ? found : undefined;
         if (SUPABASE_STATUS_TOOLS.has(c.function.name)) {
           if (last?.kind === "supabase") Object.assign(last, { call: c, result });
           else rows.push({ kind: "supabase", key: `${e.id}-sb`, call: c, result, botId: bot.id });
-        } else if (c.function.name === "supabase_apply_migration") rows.push({ kind: "migration", call: c, result, approval });
+        } else if (c.function.name === "supabase_apply_migration") rows.push({ kind: "migration", call: c, result, approval: approval?.status === "approved" ? undefined : approval });
         else if (c.function.name === "gmail_send") rows.push({ kind: "email", call: c, result, approval, bot });
         else if (c.function.name === "show_widget" && isWidgetData(result?.data)) rows.push({ kind: "widget", key: c.id, data: result.data, botId: bot.id, runId: e.runId ?? null });
         else if (isSetupCardData(result?.data)) rows.push({ kind: "setup", key: c.id, data: result.data });
@@ -402,7 +426,7 @@ function dayLabel(at: number): string {
   return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });
 }
 
-const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" || r.kind === "widget" || r.kind === "setup" ? r.key : r.kind === "migration" || r.kind === "email" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send` : r.entry.id);
+const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" || r.kind === "widget" || r.kind === "setup" ? r.key : r.kind === "migration" || r.kind === "email" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send` : r.kind === "user" ? (r.entry.wake?.clientId ?? r.entry.id) : r.entry.id);
 
 /** The Supabase project a call targets, for "Reading acme-prod's schema" before the result names it. */
 function useSupabaseName(call: ToolCall, botId: string | undefined): string | null {
@@ -495,6 +519,22 @@ function WithMentions({ text }: { text: string }) {
   );
 }
 
+function UnsentStatus({ botId, item }: { botId: string; item: OutboxItem }) {
+  if (item.status === "sending") return <span role="status">Sending…</span>;
+  const link = "rounded-sm font-semibold underline-offset-2 hover:underline";
+  return (
+    <span role="alert" className="flex flex-wrap items-center justify-end gap-x-2 text-destructive">
+      <span>Not sent. {item.error}</span>
+      <button type="button" className={link} onClick={() => void actions.resend(botId, item.id)}>
+        Retry
+      </button>
+      <button type="button" className={`${link} text-muted-foreground`} onClick={() => actions.discard(botId, item.id)}>
+        Delete
+      </button>
+    </span>
+  );
+}
+
 function RowView({ row }: { row: Row }) {
   switch (row.kind) {
     case "user":
@@ -508,8 +548,14 @@ function RowView({ row }: { row: Row }) {
               </div>
             )}
             <div className="mt-1 pr-2 text-[11px] font-medium text-muted-foreground">
-              {row.entry.surface && SURFACE_LABEL[row.entry.surface] ? `via ${SURFACE_LABEL[row.entry.surface]} · ` : ""}
-              {clock(row.entry.createdAt)}
+              {row.unsent ? (
+                <UnsentStatus botId={row.entry.botId} item={row.unsent} />
+              ) : (
+                <>
+                  {row.entry.surface && SURFACE_LABEL[row.entry.surface] ? `via ${SURFACE_LABEL[row.entry.surface]} · ` : ""}
+                  {clock(row.entry.createdAt)}
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -613,6 +659,8 @@ const SUGGESTIONS = [
 export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot: BotSummary; panelOpen: boolean; onTogglePanel: () => void; onStartGroup: () => void }) {
   const entries = useStore((s) => s.messages[bot.id]);
   const approvals = useStore((s) => s.approvals);
+  const settled = useStore((s) => s.settled);
+  const unsent = useStore((s) => s.outbox[bot.id]);
   const activity = useStore((s) => s.activity[bot.id]);
   const draft = useStore((s) => s.drafts[bot.id]);
   // The bot's own provider needs a key (OpenRouter unless it runs on another).
@@ -629,6 +677,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
   const scroller = useRef<HTMLDivElement>(null);
   const [stick, setStick] = useState(true);
 
+  useEffect(() => watchChat(bot.id), [bot.id]);
   useEffect(() => {
     if (!entries) actions.loadMessages(bot.id).catch(() => {});
   }, [bot.id, entries]);
@@ -636,7 +685,10 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
     actions.markRead(bot.id);
   }, [bot.id, entries?.length]);
 
-  const rows = useMemo(() => buildRows(entries ?? [], bot, approvals), [entries, bot, approvals]);
+  const rows = useMemo(
+    () => [...buildRows(entries ?? [], bot, [...approvals, ...Object.values(settled)]), ...(unsent ?? []).map((i) => unsentRow(i, bot.id))],
+    [entries, bot, approvals, settled, unsent],
+  );
   // Run receipts: each run's record, loaded once and kept current by run.status events.
   const liveRun = useStore((s) => s.runs[bot.id]);
   const [runs, setRuns] = useState<Record<string, RunRecord>>({});
@@ -786,13 +838,13 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
       </div>
       <Composer
         key={bot.id}
+        draftKey={`bot:${bot.id}`}
         allowAttachments
         mentions={mentions}
         commands={commands}
         placeholder={working ? `Steer ${bot.name}…` : mentions.length ? "Ask anything, @ for connectors, / for views" : `Message ${bot.name}, or / for views`}
-        onInterrupt={() => actions.interrupt(bot.id)}
         status={<ComposerStatus bot={bot} project={project} busy={working} />}
-        onSend={(t, attachments) => actions.send(bot.id, t, attachments)}
+        onSend={(t, attachments, opts) => void actions.send(bot.id, t, attachments, opts)}
         toolbar={(c) => ({
           left: (
             <>
@@ -886,11 +938,9 @@ function ScreenshotStrip({ shots, url }: { shots: Attachment[]; url: string }) {
   );
 }
 
-/** Largest attachment that isn't an image (the server's cap). */
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
-
 /** The composer, under the messages (in the layout, so it never covers them). */
 export function Composer({
+  draftKey,
   placeholder,
   onSend,
   hint,
@@ -900,11 +950,13 @@ export function Composer({
   commands = [],
   chip,
   status,
-  onInterrupt,
   toolbar,
 }: {
+  /** The conversation this writes in: its draft is kept under this name while you're elsewhere. */
+  draftKey: string;
   placeholder: string;
-  onSend: (text: string, attachments: Attachment[]) => void;
+  /** `now` (⌘/Ctrl+Enter): act on it at once, stopping what the agent is doing. Resolving to false puts the draft back. */
+  onSend: (text: string, attachments: Attachment[], opts: { now: boolean }) => void | Promise<boolean>;
   hint?: string;
   /** Shown above the input, inside the floating composer (e.g. "connect your key"). */
   notice?: ReactNode;
@@ -918,12 +970,14 @@ export function Composer({
   chip?: ReactNode;
   /** A strip tucked behind the composer's top edge (branch, project, context). */
   status?: ReactNode;
-  /** ⌘/Ctrl+Enter: send, then interrupt the current run so the message acts now. */
-  onInterrupt?: () => void;
   /** Controls under the input (Add, Permission, Model, mic), given a handle on the composer. */
   toolbar?: (c: ComposerControls) => { left?: ReactNode; right?: ReactNode };
 }) {
-  const [text, setText] = useState("");
+  const draft = useDraft(draftKey);
+  const { text, goal, files: pending } = draft;
+  const state = composerState(draft);
+  const setText = (t: string) => updateDraft(draftKey, () => ({ text: t }));
+  const setGoal = (g: string | null) => updateDraft(draftKey, () => ({ goal: g }));
   const [caret, setCaret] = useState(0);
   const [pick, setPick] = useState(0);
   const [dismissed, setDismissed] = useState("");
@@ -958,7 +1012,6 @@ export function Composer({
       setCaret(before.length);
     });
   };
-  const [pending, setPending] = useState<PendingAttachment[]>([]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -968,50 +1021,17 @@ export function Composer({
     el.style.height = `${Math.min(220, el.scrollHeight)}px`;
   }, [text]);
   useEffect(() => ref.current?.focus(), []);
-  const addFiles = (files: Iterable<File>) => {
-    for (const file of files) {
-      // Vision-ready images are resized first; anything else uploads as it is.
-      const image = ACCEPTED_IMAGES.includes(file.type);
-      if (!image && file.size > MAX_FILE_BYTES) {
-        toast(`${file.name}: files can be up to 25 MB`, "err");
-        continue;
-      }
-      const key = `${Date.now()}-${Math.random()}`;
-      const preview = image ? URL.createObjectURL(file) : undefined;
-      const update = (patch: Partial<PendingAttachment>) => setPending((p) => p.map((x) => (x.key === key ? { ...x, ...patch } : x)));
-      setPending((p) => (p.length >= 8 ? p : [...p, { key, name: file.name, preview, progress: 0 }]));
-      (image ? prepareImage(file) : Promise.resolve({ blob: file as Blob, name: file.name }))
-        .then((prepared) => api.upload(prepared, (progress) => update({ progress })))
-        .then((attachment) => update({ attachment, progress: 100 }))
-        .catch((err) => update({ error: (err as Error).message }));
-    }
-  };
+  const add = (files: Iterable<File>) => addFiles(draftKey, files).forEach((why) => toast(why, "err"));
   // A screenshot from the preview panel ("Attach to chat") lands here, already uploaded.
-  useChatAttachments(allowAttachments, (a) =>
-    setPending((p) => (p.length >= 8 ? p : [...p, { key: `${Date.now()}-${a.id}`, name: a.name, preview: a.kind === "image" ? a.url : undefined, progress: 100, attachment: a }])),
-  );
-  const remove = (key: string) =>
-    setPending((p) => {
-      const x = p.find((y) => y.key === key);
-      if (x?.preview) URL.revokeObjectURL(x.preview);
-      return p.filter((y) => y.key !== key);
-    });
-  const uploading = pending.some((p) => !p.attachment && !p.error);
-  const attachments = pending.flatMap((p) => (p.attachment ? [p.attachment] : []));
-  const [goal, setGoal] = useState<string | null>(null);
-  const submit = () => {
-    const t = text.trim();
-    const exact = commands.find((c) => t === `/${c.name}`);
-    if (exact && attachments.length === 0) return runCommand(exact);
-    if ((!t && attachments.length === 0) || uploading) return;
-    // A goal rides on the next message, then clears.
-    onSend(goal ? `Goal: ${goal}\n\n${t}` : t, attachments);
-    setGoal(null);
-    setText("");
-    for (const p of pending) if (p.preview) URL.revokeObjectURL(p.preview);
-    setPending([]);
+  useChatAttachments(allowAttachments, (a) => addAttachment(draftKey, a));
+  const submit = (now = false) => {
+    const exact = commands.find((c) => text.trim() === `/${c.name}`);
+    if (exact && pending.length === 0) return runCommand(exact);
+    if (state !== "ready") return;
+    const sent = takeDraft(draftKey);
+    void onSend(sent.text, sent.attachments, { now })?.then((ok) => ok || restoreDraft(draftKey, sent.draft));
   };
-  const ready = (!!text.trim() || attachments.length > 0) && !uploading;
+  const ready = state === "ready";
   const controls: ComposerControls = {
     text,
     setText: (t) => {
@@ -1087,12 +1107,17 @@ export function Composer({
             allowAttachments
               ? (e) => {
                   e.preventDefault();
-                  addFiles(e.dataTransfer.files);
+                  add(e.dataTransfer.files);
                 }
               : undefined
           }
         >
-          {pending.length > 0 && <AttachmentStrip items={pending} onRemove={remove} />}
+          {pending.length > 0 && <AttachmentStrip items={pending} onRemove={(k) => removeFile(draftKey, k)} onRetry={(k) => void uploadFile(draftKey, k)} />}
+          {state === "upload_failed" && (
+            <p role="alert" className="px-3 pb-1 text-[12.5px] text-destructive">
+              Couldn't upload {pending.filter((p) => p.error).map((p) => p.name).join(", ")}. Try again or remove it to send.
+            </p>
+          )}
           {(chip || goal) && (
             <div className="flex flex-wrap items-center gap-1.5 px-2 pt-1">
               {chip}
@@ -1106,7 +1131,7 @@ export function Composer({
               multiple
               hidden
               onChange={(e) => {
-                addFiles(e.target.files ?? []);
+                add(e.target.files ?? []);
                 e.target.value = "";
               }}
             />
@@ -1128,7 +1153,7 @@ export function Composer({
                       const files = [...e.clipboardData.files];
                       if (files.length) {
                         e.preventDefault();
-                        addFiles(files);
+                        add(files);
                       }
                     }
                   : undefined
@@ -1156,10 +1181,9 @@ export function Composer({
                   setDismissed(text);
                   return;
                 }
-                if (onInterrupt && e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  submit();
-                  onInterrupt();
+                  submit(true);
                   return;
                 }
                 // Touch keyboards have no Shift+Enter: there Return is a new line and Send sends.
@@ -1183,7 +1207,7 @@ export function Composer({
             <div className="flex-1" />
             {tools?.right}
             <motion.span animate={{ scale: ready ? 1 : 0.9, opacity: ready ? 1 : 0.35 }} transition={liquidSpring} className="relative ml-0.5 shrink-0">
-              <button type="button" className="flex h-9 w-9 items-center justify-center rounded-full bg-brand text-brand-foreground transition-colors hover:bg-brand-hover disabled:pointer-events-none" disabled={!ready} onClick={submit} aria-label="Send">
+              <button type="button" className="flex h-9 w-9 items-center justify-center rounded-full bg-brand text-brand-foreground transition-colors hover:bg-brand-hover disabled:pointer-events-none" disabled={!ready} onClick={() => submit()} aria-label="Send">
                 <ArrowUp size={18} weight="bold" />
               </button>
             </motion.span>

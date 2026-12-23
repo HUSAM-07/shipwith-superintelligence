@@ -215,7 +215,9 @@ function NotificationRow({ n, onNavigate }: { n: Notification; onNavigate?: () =
   const navigate = useNavigate();
   const bot = useStore((s) => (n.botId ? s.bots[n.botId] : undefined));
   const approval = useStore((s) => (n.kind === "approval" ? s.approvals.find((a) => a.id === n.data.approvalId) : undefined));
-  const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
+  const decision = useStore((s) => (approval ? s.decisions[approval.id] : undefined));
+  const settled = useStore((s) => (n.data.approvalId ? s.settled[n.data.approvalId]?.status : undefined));
+  const busy = decision?.phase === "deciding" ? decision.answer : null;
   const unread = !n.readAt;
   const { icon: Icon, tone } = KIND_ICON[n.kind] ?? KIND_ICON.message;
 
@@ -226,29 +228,27 @@ function NotificationRow({ n, onNavigate }: { n: Notification; onNavigate?: () =
       onNavigate?.();
     }
   };
-  const decide = async (d: "approve" | "reject") => {
-    if (!approval) return;
-    setBusy(d);
-    try {
-      await actions.decide(approval, d);
-    } finally {
-      setBusy(null);
-    }
-  };
+  // A failure shows here, from the store.
+  const decide = (d: "approve" | "reject") => approval && void actions.decide(approval, d).catch(() => {});
 
   let actionsRow: ReactNode = null;
   if (n.kind === "approval") {
     actionsRow = approval ? (
-      <div className="mt-2.5 flex gap-2">
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
         <button type="button" className="btn btn-primary h-8 px-3.5 text-[13px]" disabled={!!busy} onClick={(e) => (e.stopPropagation(), decide("approve"))}>
           {busy === "approve" ? "Allowing…" : "Allow"}
         </button>
         <button type="button" className="btn btn-outline h-8 px-3.5 text-[13px]" disabled={!!busy} onClick={(e) => (e.stopPropagation(), decide("reject"))}>
           {busy === "reject" ? "…" : "Don't allow"}
         </button>
+        {decision?.phase === "failed" && (
+          <span role="alert" className="text-[12px] text-destructive">
+            Didn't go through. Try again.
+          </span>
+        )}
       </div>
     ) : (
-      <p className="mt-1.5 text-[12px] text-tertiary">Decided</p>
+      <p className="mt-1.5 text-[12px] text-tertiary">{settled === "approved" ? "Allowed" : settled === "rejected" ? "Not allowed" : settled === "expired" ? "Expired" : "Decided"}</p>
     );
   }
 

@@ -105,7 +105,7 @@ export const connectionById = (id: string) => connectionsRes.get().data?.connect
 // A runner connecting or going (this Mac just paired, a laptop slept) changes which connections
 // can run and where: reload the list once it's been loaded, so open views never show it stale.
 onCodingEvent((e) => {
-  if (e.type === "runners.updated" && connectionsRes.get().at !== null) void connectionsRes.refresh();
+  if ((e.type === "runners.updated" || e.type === "resynced") && connectionsRes.get().at !== null) void connectionsRes.refresh();
 });
 
 /** The runner inside this Mac app, if this page runs in it ("This Mac"); it changes when the Mac pairs. */

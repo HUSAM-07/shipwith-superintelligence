@@ -16,7 +16,7 @@ import { cn, useControllable, useInterval, useIsoLayoutEffect, useReducedMotion 
 import { IconShield } from "../../lib/icons";
 import "./approval-card.css";
 
-export type ApprovalStatus = "pending" | "approved" | "denied";
+export type ApprovalStatus = "pending" | "approved" | "denied" | "expired";
 export type ApprovalRisk = "low" | "medium" | "high";
 export type ApprovalDetail = { label: ReactNode; value: ReactNode };
 
@@ -34,7 +34,8 @@ export interface ApprovalCardProps extends Omit<HTMLAttributes<HTMLDivElement>, 
   /** Custom content above the details */
   preview?: ReactNode;
   children?: ReactNode;
-  /** Controlled status; setting it back to "pending" starts a fresh request */
+  /** Controlled status: the card only reports clicks and shows what it's given, so an answer reads as
+   *  settled once whoever owns it says so. Setting it back to "pending" starts a fresh request */
   status?: ApprovalStatus;
   defaultStatus?: ApprovalStatus;
   onStatusChange?: (status: ApprovalStatus) => void;
@@ -122,6 +123,7 @@ export const ApprovalCard = forwardRef<HTMLDivElement, ApprovalCardProps>(functi
 ) {
   const uid = useId();
   const reduced = useReducedMotion();
+  const controlled = statusProp !== undefined;
   const [status, setStatus] = useControllable(statusProp, defaultStatus, onStatusChange);
   const [always, setAlways] = useControllable(alwaysProp, defaultAlways, onAlwaysChange);
   const [working, setWorking] = useState(false);
@@ -158,6 +160,7 @@ export const ApprovalCard = forwardRef<HTMLDivElement, ApprovalCardProps>(functi
       setResolvedAt(null);
     }
     if (status !== "pending" && was === "pending" && resolvedAt === null) setResolvedAt(Date.now());
+    if (controlled && status !== "pending" && was === "pending") setAnnounce(`${status[0].toUpperCase()}${status.slice(1)}: ${title}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
@@ -208,6 +211,7 @@ export const ApprovalCard = forwardRef<HTMLDivElement, ApprovalCardProps>(functi
 
   const resolve = (next: ApprovalStatus, word: string) => {
     if (rootRef.current?.contains(rootRef.current.ownerDocument.activeElement)) focusRow.current = true;
+    if (controlled) return;
     setAnnounce(`${word}: ${title}`);
     setResolvedAt(Date.now());
     setStatus(next);
@@ -232,7 +236,7 @@ export const ApprovalCard = forwardRef<HTMLDivElement, ApprovalCardProps>(functi
   const deny = (reason: "user" | "timeout" = "user") => {
     if (!pending || (busy && reason === "user")) return;
     if (reason === "timeout") {
-      setExpired(true);
+      setExpired(!controlled);
       onExpire?.();
     }
     onDeny?.({ reason });
@@ -441,7 +445,7 @@ export const ApprovalCard = forwardRef<HTMLDivElement, ApprovalCardProps>(functi
         request()
       ) : (
         <div className="aui-apc__card aui-apc__resolved" ref={rowRef} tabIndex={-1}>
-          <span className="aui-apc__mark" data-status={status} aria-hidden="true">
+          <span className="aui-apc__mark" data-status={status === "expired" ? "denied" : status} aria-hidden="true">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               {status === "approved" ? <path d="M4.2 8.4 6.9 11 11.8 5.6" pathLength={1} /> : <path d="M5.2 5.2 10.8 10.8M10.8 5.2 5.2 10.8" pathLength={1} />}
             </svg>
@@ -450,7 +454,7 @@ export const ApprovalCard = forwardRef<HTMLDivElement, ApprovalCardProps>(functi
             {title}
           </span>
           <span className="aui-apc__row-status">
-            {status === "approved" ? "Approved" : expired ? "Expired" : "Denied"}
+            {status === "approved" ? "Approved" : expired || status === "expired" ? "Expired" : "Denied"}
             {status === "approved" && always ? " · always" : ""}
             <span className="aui-apc__row-time"> · {ago(resolvedAt, now)}</span>
           </span>

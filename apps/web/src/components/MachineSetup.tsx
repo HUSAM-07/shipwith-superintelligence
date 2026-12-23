@@ -24,6 +24,12 @@ const setSheet = (next: typeof sheet) => {
   subs.forEach((f) => f());
 };
 
+const watchSheet = (f: () => void) => {
+  subs.add(f);
+  return () => void subs.delete(f);
+};
+export const useMachineSetupOpen = () => useSyncExternalStore(watchSheet, () => sheet.open);
+
 /** Whether this app can set CLIs up itself (the Mac app 0.1.3 and later). */
 export const canSetUp = !!desktop?.setup;
 
@@ -75,13 +81,7 @@ function useRunnerStatus(): DesktopRunnerStatus | null {
 // ---------------------------------------------------------------- the sheet
 
 export function MachineSetupSheet() {
-  const { open, focus } = useSyncExternalStore(
-    (f) => {
-      subs.add(f);
-      return () => void subs.delete(f);
-    },
-    () => sheet,
-  );
+  const { open, focus } = useSyncExternalStore(watchSheet, () => sheet);
   const state = useSetupState();
   const runner = useRunnerStatus();
   const thisRunner = useThisRunnerId();

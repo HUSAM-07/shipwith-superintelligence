@@ -64,8 +64,8 @@ export function ShipTab({ project }: { project: Project }) {
     load().catch((e) => toast((e as Error).message, "err"));
     api.codingSetup().then(setSetup).catch(() => {});
     return onCodingEvent((e) => {
-      if (e.type === "coding.updated" && e.projectId === project.id) load().catch(() => {});
-      if (e.type === "runners.updated") api.codingSetup().then(setSetup).catch(() => {});
+      if (e.type === "resynced" || (e.type === "coding.updated" && e.projectId === project.id)) load().catch(() => {});
+      if (e.type === "runners.updated" || e.type === "resynced") api.codingSetup().then(setSetup).catch(() => {});
     });
   }, [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -532,7 +532,7 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
     const load = () => api.codingTask(taskId).then(setData);
     load().catch((e) => toast((e as Error).message, "err"));
     return onCodingEvent((e) => {
-      if (e.type === "coding.updated" && e.taskId === taskId) load().catch(() => {});
+      if (e.type === "resynced" || (e.type === "coding.updated" && e.taskId === taskId)) load().catch(() => {});
       if (e.type === "coding.event" && e.taskId === taskId && e.event.seq) setData((d) => (d && !d.events.some((x) => x.seq === e.event.seq) ? { ...d, events: [...d.events, e.event] } : d));
     });
   }, [taskId]);
