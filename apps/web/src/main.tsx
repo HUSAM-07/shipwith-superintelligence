@@ -26,6 +26,7 @@ initDesktop();
 // After a deploy, a tab opened earlier can ask for a chunk that no longer exists. Reload once
 // onto the new build instead of showing a blank route.
 window.addEventListener("vite:preloadError", (e) => {
+  if (!navigator.onLine) return; // a reload wouldn't find it either: the page that asked says so
   try {
     // At most once in 10s, so a chunk that's genuinely missing can't cause a reload loop.
     if (Date.now() - Number(sessionStorage.getItem("shipwith.reloadedAt")) < 10_000) return;

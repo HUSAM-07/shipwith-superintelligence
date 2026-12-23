@@ -3,7 +3,7 @@
 // tool_result blocks in a user turn, image URLs to image blocks, and the cache breakpoints to
 // native cache_control. Uses only `fetch`. `stream` reads the Messages SSE events.
 import type { ChatMessage, ContentPart, ToolCall } from "../types";
-import { LLMError, type ChatDelta, type ChatRequest, type ChatResult, type LLM } from "./base";
+import { LLMError, retrying, type ChatDelta, type ChatRequest, type ChatResult, type LLM } from "./base";
 import { sseEvents } from "./sse";
 
 export interface AnthropicOptions {
@@ -131,18 +131,7 @@ export class Anthropic implements LLM {
 
   async chat(req: ChatRequest): Promise<ChatResult> {
     const body = this.requestBody(req);
-    const maxRetries = this.opts.maxRetries ?? 2;
-    let lastErr: unknown;
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      try {
-        return await this.once(body, req.model);
-      } catch (err) {
-        lastErr = err;
-        if (!(err instanceof LLMError) || !err.retryable || attempt === maxRetries) throw err;
-        await new Promise((r) => setTimeout(r, 400 * 2 ** attempt + Math.random() * 200));
-      }
-    }
-    throw lastErr;
+    return retrying(this.opts.maxRetries ?? 2, () => this.once(body, req.model));
   }
 
   private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
@@ -199,17 +188,25 @@ export class Anthropic implements LLM {
       },
     };
   }
-  /** The call streamed (Messages SSE). Not retried: a retry would repeat what was already shown. */
+  /** Opens a stream. Until it's open nothing has been shown, so this much is retried like `chat`. */
+  private open(body: Record<string, unknown>, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+    return retrying(this.opts.maxRetries ?? 2, async () => {
+      const res = await this.post(body, signal);
+      if (!res.ok) throw this.httpError(res, await res.text());
+      if (!res.body) throw new LLMError("Anthropic sent no stream", 502, true);
+      return res.body;
+    });
+  }
+
+  /** The call streamed (Messages SSE). Once it's open it isn't retried: the caller decides what to do with half a reply. */
   async *stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<ChatDelta> {
-    const res = await this.post({ ...this.requestBody(req), stream: true }, signal);
-    if (!res.ok) throw this.httpError(res, await res.text());
-    if (!res.body) throw new LLMError("Anthropic sent no stream", 502, true);
+    const body = await this.open({ ...this.requestBody(req), stream: true }, signal);
     let model = req.model;
-    let finishReason = "stop";
+    let finishReason: string | null = null;
     const usage = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 };
     /** Content block index → tool call index (tool calls are numbered from 0, like OpenAI's). */
     const tools = new Map<number, number>();
-    for await (const e of sseEvents(res.body)) {
+    for await (const e of sseEvents(body)) {
       let m: any;
       try {
         m = JSON.parse(e.data);
@@ -246,6 +243,7 @@ export class Anthropic implements LLM {
           throw new LLMError(`Anthropic error: ${m.error?.message ?? "unknown"}`, 502, false);
       }
     }
+    if (!finishReason) throw new LLMError("Anthropic's reply ended early", 502, false);
     yield { type: "usage", usage: { ...usage } };
     yield { type: "done", finishReason, model };
   }

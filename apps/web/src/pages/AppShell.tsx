@@ -1,6 +1,6 @@
 import { Menu, WifiOff } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams, type Location } from "react-router-dom";
 import { BotPanel } from "../components/BotPanel";
 import { ChatView } from "../components/Chat";
@@ -8,28 +8,36 @@ import { RecapHome, useRecap } from "../components/RecapHome";
 import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
 import { DesktopRunnerPrompt } from "../components/DesktopRunnerPrompt";
 import { MachineSetupSheet, useMachineSetupOpen } from "../components/MachineSetup";
-import { ConnectOnboarding } from "../components/connect/ConnectOnboarding";
 import { desktop, SIGN_IN } from "../lib/desktop";
 import { Sidebar } from "../components/Sidebar";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useMediaQuery, XL } from "../lib/useMediaQuery";
-import { NewProjectDialog, ProjectPage } from "./ProjectPage";
+import { NewProjectDialog } from "../components/NewProjectDialog";
 import { Thinking } from "../components/ui";
 import { morphSpring } from "../lib/motion";
 import { api, ApiError, getToken } from "../lib/api";
 import { endSession, watchSession } from "../lib/session";
 import { actions, useStore, watchConnection } from "../lib/store";
-import { CliApprovePage, ComputerPage, GroupPage, InboxPage, OpenRouterCallbackPage, SkillsPage } from "./AppPages";
-import { SECTIONS, SettingsModal, type SectionId } from "../components/settings/SettingsModal";
-import { APPS, type AppId } from "../components/settings/Marketplace";
-import { ContextPage } from "./ContextPage";
-import { TracePage } from "./TracePage";
-import { QueuePage } from "./QueuePage";
+import { SECTIONS, type SectionId } from "../components/settings/sectionIds";
+import { lazyPart } from "../lib/lazy";
 
-// A v2 coding task's page (diffs, previews): loaded when first opened.
-const TaskPage = lazy(() => import("../components/coding/task/TaskPage").then((m) => ({ default: m.TaskPage })));
+// The first load is the sidebar and a chat. Everything else loads when first opened.
+const pages = () => import("./AppPages");
+const CliApprovePage = lazyPart(() => pages().then((m) => m.CliApprovePage));
+const ComputerPage = lazyPart(() => pages().then((m) => m.ComputerPage));
+const GroupPage = lazyPart(() => pages().then((m) => m.GroupPage));
+const InboxPage = lazyPart(() => pages().then((m) => m.InboxPage));
+const OpenRouterCallbackPage = lazyPart(() => pages().then((m) => m.OpenRouterCallbackPage));
+const SkillsPage = lazyPart(() => pages().then((m) => m.SkillsPage));
+const ProjectPage = lazyPart(() => import("./ProjectPage").then((m) => m.ProjectPage));
+const TaskPage = lazyPart(() => import("../components/coding/task/TaskPage").then((m) => m.TaskPage));
+const ContextPage = lazyPart(() => import("./ContextPage").then((m) => m.ContextPage));
+const TracePage = lazyPart(() => import("./TracePage").then((m) => m.TracePage));
+const QueuePage = lazyPart(() => import("./QueuePage").then((m) => m.QueuePage));
+const SettingsModal = lazyPart(() => import("../components/settings/SettingsModal").then((m) => m.SettingsModal), { overlay: true });
+const ConnectOnboarding = lazyPart(() => import("../components/connect/ConnectOnboarding").then((m) => m.ConnectOnboarding), { overlay: true });
 
 function BotRoute({ panelOpen, setPanelOpen, onStartGroup }: { panelOpen: boolean; setPanelOpen: (v: boolean) => void; onStartGroup: (botIds: string[]) => void }) {
   const { id = "" } = useParams();
@@ -117,7 +125,6 @@ export function AppShell() {
   const [, , , rawSection, rawApp] = location.pathname.split("/");
   // Back from linking Google / Apple to this account: /app/settings#provider=…
   const section: SectionId = SECTIONS.includes(rawSection as SectionId) ? (rawSection as SectionId) : /provider=|error=/.test(location.hash) ? "profile" : "general";
-  const app = APPS.some((a) => a.id === rawApp) ? (rawApp as AppId) : null;
   const closeSettings = () => {
     if ((location.state as { fromApp?: boolean } | null)?.fromApp) navigate(-1);
     else navigate(background.pathname + background.search, { replace: true });
@@ -217,11 +224,7 @@ export function AppShell() {
           <Route path="project/:id" element={<ProjectPage onNewAgent={(pid) => setNewBot(pid)} />} />
           <Route
             path="project/:id/task/:taskId"
-            element={
-              <Suspense fallback={<Thinking label="Opening the task" />}>
-                <TaskPage />
-              </Suspense>
-            }
+            element={<TaskPage />}
           />
           <Route path="inbox" element={<InboxPage />} />
           <Route path="computer" element={<ComputerPage />} />
@@ -241,7 +244,7 @@ export function AppShell() {
       {desktop && <MachineSetupSheet />}
       {/* One question at a time: this Mac, then its CLIs, then a model. */}
       <ConnectOnboarding hold={inSettings || !macAnswered || settingUp} />
-      {inSettings && <SettingsModal section={section} app={app} sub={section === "models" ? (rawApp ?? null) : null} onClose={closeSettings} />}
+      {inSettings && <SettingsModal section={section} sub={rawApp ?? null} onClose={closeSettings} />}
     </SidebarProvider>
     </TooltipProvider>
   );

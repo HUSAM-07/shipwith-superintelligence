@@ -7,11 +7,10 @@ import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Bell, Brain, Code, Cpu, Palette, Settings, Sparkles, Storefront, User, X, type IconComponent } from "@/components/icons";
 import { cn } from "@/lib/utils";
-import { APPS, Marketplace, type AppId } from "./Marketplace";
+import { APPS, Marketplace } from "./Marketplace";
+import type { SectionId } from "./sectionIds";
 import { ModelsSection } from "./models/ModelsSection";
 import { AppearanceSection, DeveloperSection, GeneralSection, NotificationsSection, ProfileSection } from "./sections";
-
-export type SectionId = "general" | "profile" | "appearance" | "notifications" | "models" | "marketplace" | "developer";
 
 interface NavItem {
   id: SectionId | "computer" | "skills";
@@ -53,10 +52,9 @@ const TITLES: Record<SectionId, string> = {
   developer: "Developer",
 };
 
-export const SECTIONS = Object.keys(TITLES) as SectionId[];
-
-/** `sub`: the part of a section the URL names (a Marketplace app, a Models connection, "roles"…). */
-export function SettingsModal({ section, app, sub = null, onClose }: { section: SectionId; app: AppId | null; sub?: string | null; onClose: () => void }) {
+/** `sub`: the part of the section the URL names (a Marketplace app, a Models connection, "roles"…). */
+export function SettingsModal({ section, sub = null, onClose }: { section: SectionId; sub?: string | null; onClose: () => void }) {
+  const app = section === "marketplace" ? (APPS.find((a) => a.id === sub)?.id ?? null) : null;
   const navigate = useNavigate();
   // Moving between sections replaces the entry, so closing returns to the page underneath.
   const go = (path: string) => navigate(path, { replace: true, state: history.state?.usr });

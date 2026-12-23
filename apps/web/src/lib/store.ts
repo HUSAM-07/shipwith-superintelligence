@@ -3,7 +3,7 @@ import { useRef, useSyncExternalStore } from "react";
 import { toast as sonner } from "sonner";
 import type { Approval, Attachment, BotSummary, Group, MemoryItem, ModelSelection, Notification, Project, RunFailure, RunRecord, ServerEvent, Span, Task } from "@shipwith/core";
 import { getToastCategories } from "./notifyPrefs";
-import { api, ApiError, type Board, type Entry, type Me, type PendingNote, type ProjectInput, type SupabaseStatus } from "./api";
+import { api, ApiError, MESSAGE_PAGE, type Board, type Entry, type Me, type PendingNote, type ProjectInput, type SupabaseStatus } from "./api";
 import { claimSession } from "./session";
 import { createSocket, type SocketState } from "./socket";
 import { restoreUnsent, saveOutbox, type Outbox, type OutboxItem } from "./unsent";
@@ -18,6 +18,8 @@ export interface State {
   me: Me | null;
   bots: Record<string, BotSummary>;
   messages: Record<string, Entry[]>;
+  /** Scrolling back, by bot id: an older page is loading, or there are none left. Neither: there may be more. */
+  history: Record<string, "loading" | "end" | undefined>;
   /** Tool calls waiting for you. */
   approvals: Approval[];
   /** Answers on their way to the server, or that didn't get there, by approval id. */
@@ -94,6 +96,7 @@ let state: State = {
   me: null,
   bots: {},
   messages: {},
+  history: {},
   approvals: [],
   decisions: {},
   settled: {},
@@ -180,6 +183,14 @@ function confirmed(outbox: Outbox, botId: string, entries: Entry[]): Outbox {
 }
 
 const failure = (err: unknown) => (err instanceof ApiError ? err.message : "Couldn't reach shipwith.");
+
+/** Whether a chat's newest page is all of it. */
+const historyOf = (page: Entry[]) => (page.length < MESSAGE_PAGE ? "end" : undefined);
+
+/** Replies that were on screen as drafts: the stored message takes the draft's place without animating in. */
+export const streamedIds = new Set<string>();
+/** The last draft of each bot that its message replaced, by bot id. A late one mustn't bring it back. */
+const finishedDrafts = new Map<string, string>();
 
 /** Entries that arrived over the socket while the page was open (the chat blur-reveals these). */
 export const freshIds = new Set<string>();
@@ -383,9 +394,9 @@ export const actions = {
   },
   async boot() {
     if (!claimSession()) return new Promise<never>(() => {}); // the page is reloading for another account
-    // Projects first: loading them turns any old sidebar sections into projects before bots are read.
-    const projects = await api.projects();
-    const [me, bots, approvals, groups] = await Promise.all([api.me(), api.bots(), api.approvals(), api.groups()]);
+    const [me, projects, listed, approvals, groups] = await Promise.all([api.me(), api.projects(), api.bots(), api.approvals(), api.groups()]);
+    // Loading projects turns old sidebar sections into projects, once: these bots were read before that.
+    const bots = listed.some((b) => b.section && !b.projectId) ? await api.bots() : listed;
     set({ me, bots: Object.fromEntries(bots.map((b) => [b.id, b])), approvals, groups, projects, outbox: restoreUnsent(me.id) });
     actions.loadSupabase();
     notes.load().catch(() => {});
@@ -393,20 +404,30 @@ export const actions = {
   },
   async loadMessages(botId: string) {
     const list = await api.messages(botId);
-    set((s) => ({ messages: { ...s.messages, [botId]: list }, outbox: confirmed(s.outbox, botId, list) }));
+    set((s) => ({ messages: { ...s.messages, [botId]: list }, history: { ...s.history, [botId]: historyOf(list) }, outbox: confirmed(s.outbox, botId, list) }));
   },
   /** The bot's latest run, for the chat header (live events keep it current after that). */
   async loadLatestRun(botId: string) {
     const [run] = await api.runs(botId, 1);
     if (run && !state.runs[botId]) set((s) => ({ runs: { ...s.runs, [botId]: run } }));
   },
-  async loadOlder(botId: string) {
-    const cur = state.messages[botId] ?? [];
-    const first = cur.find((e) => e.seq != null);
-    if (!first?.seq) return 0;
-    const older = await api.messages(botId, { before: first.seq });
-    set((s) => ({ messages: { ...s.messages, [botId]: [...older, ...(s.messages[botId] ?? [])] } }));
-    return older.length;
+  /** Loads the page before what's shown, one at a time. Resolves to how many messages were added. */
+  async loadOlder(botId: string): Promise<number> {
+    const first = state.messages[botId]?.find((e) => e.seq != null);
+    if (!first?.seq || state.history[botId]) return 0;
+    const mark = (h: "loading" | "end" | undefined) => ({ ...state.history, [botId]: h });
+    set({ history: mark("loading") });
+    const older = await api.messages(botId, { before: first.seq }).catch(() => null);
+    const shown = state.messages[botId] ?? [];
+    // Failed, or the chat was cleared or reloaded meanwhile: scrolling up again asks again.
+    if (!older || !shown.some((e) => e.id === first.id)) {
+      if (state.history[botId] === "loading") set({ history: mark(shown.length ? undefined : "end") });
+      return 0;
+    }
+    const known = new Set(shown.map((e) => e.id));
+    const added = older.filter((e) => !known.has(e.id));
+    set({ messages: { ...state.messages, [botId]: [...added, ...shown] }, history: mark(historyOf(older)) });
+    return added.length;
   },
   /** Sends a message; it shows as on its way until the server has it. `now`: if an agent is mid-run, stop that run so it reads this at once. */
   send(botId: string, text: string, attachments: Attachment[] = [], opts: { now?: boolean } = {}) {
@@ -564,17 +585,25 @@ function handle(e: ServerEvent) {
   switch (e.type) {
     case "message": {
       // A reply that streamed in as a draft is already on screen: no reveal animation.
-      const streamed = e.entry.kind === "assistant" && !!state.drafts[e.botId];
-      if ((e.entry.kind === "assistant" && !streamed) || e.entry.kind === "tool_call") freshIds.add(e.entry.id);
+      const draft = state.drafts[e.botId];
+      // A reply, or what the agent said before calling a tool.
+      const replaces = e.entry.role === "assistant" && (e.entry.kind === "assistant" || !!e.entry.text);
+      const streamed = replaces && !!draft;
+      if (streamed) {
+        streamedIds.add(e.entry.id);
+        finishedDrafts.set(e.botId, draft.id);
+      }
+      if (!streamed && (e.entry.kind === "assistant" || e.entry.kind === "tool_call")) freshIds.add(e.entry.id);
       set((s) => ({
         messages: s.messages[e.botId] ? { ...s.messages, [e.botId]: upsertEntry(s.messages[e.botId], e.entry)! } : s.messages,
         outbox: confirmed(s.outbox, e.botId, [e.entry]),
         activity: e.entry.role === "assistant" && !e.entry.toolCalls ? { ...s.activity, [e.botId]: undefined } : s.activity,
-        drafts: e.entry.kind === "assistant" ? { ...s.drafts, [e.botId]: undefined } : s.drafts,
+        drafts: streamed ? { ...s.drafts, [e.botId]: undefined } : s.drafts,
       }));
       break;
     }
     case "message.draft":
+      if (finishedDrafts.get(e.botId) === e.id) break;
       set((s) => ({ drafts: { ...s.drafts, [e.botId]: { id: e.id, text: e.text } } }));
       break;
     case "run.status": {
@@ -613,7 +642,7 @@ function handle(e: ServerEvent) {
       set((s) => ({ groupMessages: s.groupMessages[e.groupId] ? { ...s.groupMessages, [e.groupId]: upsertEntry(s.groupMessages[e.groupId], e.entry)! } : s.groupMessages }));
       break;
     case "messages.cleared":
-      set((s) => ({ messages: { ...s.messages, [e.botId]: [] }, notes: { ...s.notes, [e.botId]: [] } }));
+      set((s) => ({ messages: { ...s.messages, [e.botId]: [] }, history: { ...s.history, [e.botId]: "end" }, notes: { ...s.notes, [e.botId]: [] } }));
       break;
     case "message.removed":
       set((s) => ({ messages: s.messages[e.botId] ? { ...s.messages, [e.botId]: s.messages[e.botId].filter((m) => m.id !== e.entryId) } : s.messages }));
@@ -643,17 +672,16 @@ function handle(e: ServerEvent) {
       break;
     case "coding.updated":
     case "coding.event":
-    case "runners.updated": {
+      for (const fn of codingListeners) fn(e);
+      break;
+    case "runners.updated":
       for (const fn of codingListeners) fn(e);
       // A runner coming or going connects or disconnects the Claude plan.
-      const me = state.me;
-      if (me)
-        api
-          .modelProviders()
-          .then((providers) => actions.setMe({ ...me, providers }))
-          .catch(() => {});
+      api
+        .modelProviders()
+        .then((providers) => state.me && actions.setMe({ ...state.me, providers }))
+        .catch(() => {});
       break;
-    }
     case "notification.created": {
       const fresh = !state.notifications.items.some((n) => n.id === e.notification.id);
       set((s) => (fresh ? { notifications: { ...s.notifications, items: [e.notification, ...s.notifications.items], unread: s.notifications.unread + (e.notification.readAt ? 0 : 1) } } : {}));
@@ -711,12 +739,14 @@ async function resync() {
     Promise.all(chats.map(async (id) => [id, (await api.runs(id, 1))[0]] as const)),
     notes.load(),
   ]);
+  const merged = messages.map(([id, page]) => [id, page, withOlder(state.messages[id], page)] as const);
   set((s) => ({
     bots: Object.fromEntries(bots.map((b) => [b.id, b])),
     approvals: approvals.filter((a) => !s.settled[a.id]),
     groups,
     projects,
-    messages: Object.fromEntries(messages.map(([id, page]) => [id, withOlder(s.messages[id], page)])),
+    messages: Object.fromEntries(merged.map(([id, , list]) => [id, list])),
+    history: Object.fromEntries(merged.map(([id, page, list]) => [id, list === page ? historyOf(page) : s.history[id]])),
     groupMessages: Object.fromEntries(groupMessages),
     outbox: messages.reduce((o, [id, list]) => confirmed(o, id, list), s.outbox),
     runs: Object.fromEntries(runs.filter(([, run]) => run)),

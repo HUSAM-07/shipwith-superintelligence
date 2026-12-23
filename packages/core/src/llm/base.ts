@@ -57,6 +57,18 @@ export class LLMError extends Error {
   }
 }
 
+/** Runs a request again, after a pause, while it fails in a way that may pass (a rate limit, a 5xx, a dropped connection). */
+export async function retrying<T>(maxRetries: number, request: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request();
+    } catch (err) {
+      if (!(err instanceof LLMError) || !err.retryable || attempt >= maxRetries) throw err;
+      await new Promise((r) => setTimeout(r, 400 * 2 ** attempt + Math.random() * 200));
+    }
+  }
+}
+
 /** OpenRouter model ids whose provider needs explicit cache_control (OpenAI and others cache on their own). */
 export function needsExplicitCacheControl(model: string): boolean {
   return model.startsWith("anthropic/") || model.startsWith("google/gemini");

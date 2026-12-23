@@ -202,6 +202,7 @@ function reply(body) {
   if (/<wake kind="bot_message"/.test(u)) return { content: "Acknowledged the teammate." };
   if (/<wake kind="webhook"/.test(u)) return { tool_calls: [call("send_to_user", { text: "Heads up: the deploy failed.", urgency: "urgent" })] };
   if (/email bob/i.test(u)) return { tool_calls: [call("tool_search", { query: "send email gmail" })] };
+  if (/tell me a story/i.test(u)) return { content: Array.from({ length: 12 }, (_, i) => `Part ${i + 1}. The night shift kept the lights on while the city slept.`).join("\n\n") };
   if (/run ls/i.test(u)) return { tool_calls: [call("shell", { command: "ls /workspace" })] };
   if (/write a file/i.test(u)) return { tool_calls: [call("write_file", { path: "hello.md", content: "# Hello from shipwith\n" })] };
   if (/clean up the build folder/i.test(u)) return { tool_calls: [call("shell", { command: "rm -rf build" })] };
@@ -229,7 +230,7 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify(obj));
   };
   /** A chat completion, as SSE chunks when the request asked to stream (`stream: true`, usage in the last chunk). */
-  const completion = (reqBody, obj) => {
+  const completion = async (reqBody, obj) => {
     if (!reqBody.stream) return json(200, obj);
     const [choice] = obj.choices;
     const m = choice.message;
@@ -240,6 +241,15 @@ const server = http.createServer(async (req, res) => {
       { id: obj.id, choices: [], usage: obj.usage },
     ];
     res.writeHead(200, { "content-type": "text/event-stream" });
+    // A long answer arrives a few words at a time, as a real model's does.
+    if (m.content?.length > 400) {
+      const words = m.content.match(/\S+\s*/g);
+      for (let i = 0; i < words.length; i += 4) {
+        res.write(`data: ${JSON.stringify({ id: obj.id, model: obj.model, choices: [{ index: 0, delta: { content: words.slice(i, i + 4).join("") } }] })}\n\n`);
+        await new Promise((done) => setTimeout(done, 40));
+      }
+      chunks.shift();
+    }
     res.end(`${chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("")}data: [DONE]\n\n`);
   };
 
@@ -414,7 +424,20 @@ const server = http.createServer(async (req, res) => {
       providerCalls.push({ provider, model: body.model, cached: !!body.system?.some((b) => b.cache_control) });
       const r = reply({ ...body, messages: msgs, tools });
       const content = [...(r.content ? [{ type: "text", text: r.content }] : []), ...(r.tool_calls ?? []).map((c) => ({ type: "tool_use", id: c.id, name: c.function.name, input: JSON.parse(c.function.arguments) }))];
-      return json(200, { id: `msg_${Date.now()}`, type: "message", role: "assistant", model: body.model, content, stop_reason: r.tool_calls ? "tool_use" : "end_turn", usage: { input_tokens: 200, cache_read_input_tokens: 1000, cache_creation_input_tokens: 0, output_tokens: 40 } });
+      const message = { id: `msg_${Date.now()}`, type: "message", role: "assistant", model: body.model, content, stop_reason: r.tool_calls ? "tool_use" : "end_turn", usage: { input_tokens: 200, cache_read_input_tokens: 1000, cache_creation_input_tokens: 0, output_tokens: 40 } };
+      if (!body.stream) return json(200, message);
+      const events = [
+        { type: "message_start", message: { ...message, content: [], stop_reason: null, usage: { ...message.usage, output_tokens: 1 } } },
+        ...content.flatMap((b, index) => [
+          { type: "content_block_start", index, content_block: b.type === "text" ? { type: "text", text: "" } : { ...b, input: {} } },
+          { type: "content_block_delta", index, delta: b.type === "text" ? { type: "text_delta", text: b.text } : { type: "input_json_delta", partial_json: JSON.stringify(b.input) } },
+          { type: "content_block_stop", index },
+        ]),
+        { type: "message_delta", delta: { stop_reason: message.stop_reason }, usage: { output_tokens: 40 } },
+        { type: "message_stop" },
+      ];
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      return res.end(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""));
     }
     if (path.endsWith("/chat/completions")) {
       providerCalls.push({ provider, model: body.model });

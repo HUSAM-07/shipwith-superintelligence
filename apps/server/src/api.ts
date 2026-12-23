@@ -543,9 +543,8 @@ async function allProviders(env: Env, a: { id: string; email: string; email_veri
 
 api.get("/me", async (c) => {
   const a = c.get("account");
-  const providers = await allProviders(c.env, a);
+  const [providers, { plan }] = await Promise.all([allProviders(c.env, a), entitlements(c.env, a.id)]);
   const openrouter = { connected: providers.openrouter.connected, last4: providers.openrouter.last4 ?? null };
-  const { plan } = await entitlements(c.env, a.id);
   return c.json({ id: a.id, email: a.email, name: a.name, plan, settings: JSON.parse(a.settings || "{}"), openrouter, providers });
 });
 

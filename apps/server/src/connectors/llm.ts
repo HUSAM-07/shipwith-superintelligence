@@ -7,8 +7,8 @@ import { createLLM, LEGACY_PROVIDERS, PROVIDERS, proxyUrlProblem, type ApiProvid
 import type { Env } from "../env";
 import { fetchModelIds } from "../connections/probe";
 import { envBase, priced } from "../connections/resolve";
-import { connectionForProvider, deleteConnection, insertConnection, legacyKind, readConfig, updateConnection, type ConnectionPublic } from "../connections/store";
-import { getOpenRouterKey, resolveOpenRouterKey, sharedKeyAllowed } from "./openrouter";
+import { connectionForProvider, deleteConnection, insertConnection, legacyKind, listConnections, readConfig, updateConnection, type ConnectionPublic } from "../connections/store";
+import { openRouterKeyOf, resolveOpenRouterKey, sharedKeyAllowed } from "./openrouter";
 
 /** Why a LiteLLM URL can't be used, or null. PROXY_URL_ALLOW (local tests only) lists exempt prefixes. */
 export function proxyProblem(env: Env, url: string): string | null {
@@ -55,11 +55,14 @@ export interface ProviderStatus {
 }
 
 export async function providerStatuses(env: Env, account: { id: string; email: string; email_verified: number }): Promise<Record<ApiProviderId, ProviderStatus>> {
-  const or = await getOpenRouterKey(env, account.id);
+  const rows = (await listConnections(env, account.id)).filter((r) => !r.disabled);
+  // As connectionForProvider picks it (the oldest), from one read.
+  const rowOf = (p: ApiProviderId) => rows.find((r) => r.driver === LEGACY_PROVIDERS[p].driver && (r.flavor ?? "") === (LEGACY_PROVIDERS[p].flavor ?? ""));
+  const or = await openRouterKeyOf(env, rowOf("openrouter"));
   const shared = sharedKeyAllowed(env, account);
   const out = { openrouter: { connected: !!or || shared, sharedKey: shared, last4: or?.public.last4 ?? null } } as Record<ApiProviderId, ProviderStatus>;
   for (const p of ["anthropic", "openai", "xai", "litellm"] as const) {
-    const row = await connectionForProvider(env, account.id, p);
+    const row = rowOf(p);
     const pb = row ? (JSON.parse(row.public || "{}") as ConnectionPublic) : null;
     out[p] = { connected: !!pb, last4: pb?.last4 ?? null, ...(p === "litellm" ? { host: pb?.host ?? null } : {}) };
   }

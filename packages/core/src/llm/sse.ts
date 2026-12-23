@@ -53,11 +53,18 @@ export async function collectStream(deltas: AsyncIterable<ChatDelta>, model: str
   let finishReason = "stop";
   let usage: Usage = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 };
   const calls: { id?: string; name: string; args: string }[] = [];
+  /** The call each index stands for now: some vendors number every parallel call 0, so a new id starts a new call. */
+  const at = new Map<number, { id?: string; name: string; args: string }>();
   for await (const d of deltas) {
     await onDelta?.(d);
     if (d.type === "text") content += d.text;
     else if (d.type === "tool_call") {
-      const c = (calls[d.index] ??= { name: "", args: "" });
+      let c = at.get(d.index);
+      if (!c || (d.id && c.id && d.id !== c.id)) {
+        c = { name: "", args: "" };
+        at.set(d.index, c);
+        calls.push(c);
+      }
       if (d.id) c.id = d.id;
       if (d.name) c.name += d.name;
       if (d.argsDelta) c.args += d.argsDelta;
@@ -67,8 +74,6 @@ export async function collectStream(deltas: AsyncIterable<ChatDelta>, model: str
       if (d.model) model = d.model;
     }
   }
-  const toolCalls: ToolCall[] = calls
-    .filter(Boolean)
-    .map((c, i) => ({ id: c.id || `call_${i}_${Date.now().toString(36)}`, type: "function" as const, function: { name: c.name, arguments: c.args || "{}" } }));
+  const toolCalls: ToolCall[] = calls.map((c, i) => ({ id: c.id || `call_${i}_${Date.now().toString(36)}`, type: "function" as const, function: { name: c.name, arguments: c.args || "{}" } }));
   return { content, toolCalls, finishReason, usage, model };
 }

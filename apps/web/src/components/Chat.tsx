@@ -50,7 +50,7 @@ import { ShareMenu } from "./chat/ShareMenu";
 import { approvalLabel, isSetupCardData, isWidgetData, type SetupCardData, joinDriverId, LEGACY_PROVIDERS, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
-import { actions, freshIds, toast, useStore, watchChat } from "../lib/store";
+import { actions, freshIds, streamedIds, toast, useStore, watchChat } from "../lib/store";
 import { addAttachment, addFiles, composerState, removeFile, restoreDraft, takeDraft, updateDraft, uploadFile, useDraft, type OutboxItem } from "../lib/unsent";
 import { providerLabel } from "../lib/models";
 import { EmailCard } from "./EmailCard";
@@ -656,13 +656,22 @@ const SUGGESTIONS = [
   { icon: <Brain size={15} />, text: "Remember that I prefer concise answers" },
 ];
 
+/** The reply as the agent writes it; the finished message takes its place. On its own, so new words redraw only this. */
+function DraftReply({ botId }: { botId: string }) {
+  const draft = useStore((s) => s.drafts[botId]);
+  if (!draft) return null;
+  return (
+    <div aria-busy="true" className="max-w-[min(100%,680px)] text-[16px] leading-[1.55]">
+      <Markdown text={draft.text} />
+    </div>
+  );
+}
+
 export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot: BotSummary; panelOpen: boolean; onTogglePanel: () => void; onStartGroup: () => void }) {
   const entries = useStore((s) => s.messages[bot.id]);
   const approvals = useStore((s) => s.approvals);
   const settled = useStore((s) => s.settled);
   const unsent = useStore((s) => s.outbox[bot.id]);
-  const activity = useStore((s) => s.activity[bot.id]);
-  const draft = useStore((s) => s.drafts[bot.id]);
   // The bot's own provider needs a key (OpenRouter unless it runs on another).
   const provider = bot.provider ?? "openrouter";
   const needsKey = useStore((s) => (s.me?.providers ? s.me.providers[provider]?.connected === false : provider === "openrouter" && !!s.me?.openrouter && !s.me.openrouter.connected));
@@ -739,8 +748,8 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick) el.scrollTop = el.scrollHeight;
-  }, [rows.length, activity, draft, stick, entries]);
-  // Content can grow without new entries (a live migration card, images loading): keep pinned.
+  }, [rows.length, stick, entries]);
+  // Content can grow without new entries (a reply being written, a live migration card, images loading): keep pinned.
   const content = useRef<HTMLDivElement>(null);
   const stickRef = useRef(stick);
   stickRef.current = stick;
@@ -759,9 +768,9 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
     if (!el) return;
     setStick(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
     if (el.scrollTop < 40 && entries?.length) {
-      const h = el.scrollHeight;
+      const fromEnd = el.scrollHeight - el.scrollTop;
       const n = await actions.loadOlder(bot.id);
-      if (n) requestAnimationFrame(() => (el.scrollTop = el.scrollHeight - h));
+      if (n) requestAnimationFrame(() => (el.scrollTop = el.scrollHeight - fromEnd));
     }
   };
 
@@ -807,7 +816,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
                 const run = runId ? runs[runId] : undefined;
                 const day = dividerAt.get(i);
                 return (
-                  <motion.div key={rowKey(r)} layout="position" initial={{ opacity: 0, y: 10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}>
+                  <motion.div key={rowKey(r)} layout="position" initial={"entry" in r && streamedIds.has(r.entry.id) ? false : { opacity: 0, y: 10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}>
                     {day && (
                       <div className="mb-5 flex justify-center">
                         <span className="rounded-full bg-muted px-3 py-1 text-[12px] font-medium text-muted-foreground">{day}</span>
@@ -827,12 +836,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
           {orphanApprovals.map((a) => (
             <ApprovalCard key={a.id} approval={a} />
           ))}
-          {/* The reply as the agent writes it; the finished message takes its place. */}
-          {draft && (
-            <div aria-busy="true" className="max-w-[min(100%,680px)] text-[16px] leading-[1.55]">
-              <Markdown text={draft.text} />
-            </div>
-          )}
+          <DraftReply botId={bot.id} />
           <RunStatus bot={bot} />
         </div>
       </div>
