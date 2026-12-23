@@ -191,6 +191,9 @@ export function parseCoding(p: Pick<ProjectRow, "repo" | "agent" | "deploy" | "a
 /** GitHub author_association values that mean write access to the repository. */
 export const TRUSTED_REVIEWERS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
+/** Columns set along with a stage. */
+type StagePatch = Partial<Record<keyof CodingTaskRow, string | number | null>>;
+
 export class CodingPipeline {
   constructor(
     private env: Env,
@@ -387,19 +390,38 @@ export class CodingPipeline {
     await this.publish({ type: "coding.updated", projectId: t.project_id, taskId: t.id });
   }
 
-  /** Moves a task to a stage (refusing moves the pipeline doesn't allow) and sets columns with it. */
-  private async move(t: CodingTaskRow, stage: CodingStage, patch: Partial<Record<keyof CodingTaskRow, string | number | null>> = {}): Promise<CodingTaskRow> {
-    if (t.stage !== stage && !canMove(t.stage, stage)) throw new Error(`[bad_stage] Can't go from ${STAGE_LABELS[t.stage]} to ${STAGE_LABELS[stage]}`);
+  /** Moves a task to a stage and sets columns with it. Throws if the pipeline doesn't allow it, or the task has moved since `t` was read. */
+  private async move(t: CodingTaskRow, stage: CodingStage, patch: StagePatch = {}): Promise<CodingTaskRow> {
+    if (!canMove(t.stage, stage)) throw new Error(`[bad_stage] Can't go from ${STAGE_LABELS[t.stage]} to ${STAGE_LABELS[stage]}`);
+    const next = await this.tryMove(t, stage, patch);
+    if (!next) throw new Error("[conflict] This task moved on in the meantime. Check where it is now, then try again.");
+    return next;
+  }
+
+  /** The one place a stage is written: only from the stage `t` was read in, so of two callers one wins. Null when it lost. */
+  private async tryMove(t: CodingTaskRow, stage: CodingStage, patch: StagePatch = {}): Promise<CodingTaskRow | null> {
+    if (!canMove(t.stage, stage)) return null;
     const cols = Object.keys(patch) as (keyof CodingTaskRow)[];
     const sets = ["stage = ?", ...cols.map((c) => `${c} = ?`)];
-    if (stage === "failed") this.setKv(`failed:${t.id}`, t.stage);
-    await this.env.DB.prepare(`UPDATE tasks SET ${sets.join(", ")} WHERE id = ?`)
-      .bind(stage, ...cols.map((c) => patch[c] ?? null), t.id)
+    const r = await this.env.DB.prepare(`UPDATE tasks SET ${sets.join(", ")} WHERE id = ? AND stage = ?`)
+      .bind(stage, ...cols.map((c) => patch[c] ?? null), t.id, t.stage)
       .run();
+    if (!r.meta.changes) return null;
+    if (stage === "failed") this.setKv(`failed:${t.id}`, t.stage);
     const next = { ...t, ...patch, stage } as CodingTaskRow;
     await this.changed(next);
-    if (t.stage !== stage) await this.notifyStage(next);
+    await this.notifyStage(next);
     return next;
+  }
+
+  /** For what's already true whatever the task was doing (you cancelled it, the PR was merged): if it moves on first, move it from there. */
+  private async settle(t: CodingTaskRow, stage: "cancelled" | "merged", patch: StagePatch = {}): Promise<CodingTaskRow> {
+    for (;;) {
+      const next = await this.tryMove(t, stage, patch);
+      if (next) return next;
+      if (!canMove(t.stage, stage)) throw new Error(`[bad_stage] Can't go from ${STAGE_LABELS[t.stage]} to ${STAGE_LABELS[stage]}`);
+      t = await this.task(t.id);
+    }
   }
 
   /** The stages that wait on a person, or end the pipeline, go to the notification center. */
@@ -414,8 +436,9 @@ export class CodingPipeline {
     await notify(this.env, this.accountId(), { ...n, link: `/app/project/${t.project_id}`, data: { taskId: t.id, projectId: t.project_id } }, this.publish);
   }
 
+  /** Fails the stage `t` was in. If the task has left it (cancelled, say), there's nothing left to fail. */
   private async fail(t: CodingTaskRow, error: string): Promise<void> {
-    await this.move(t, "failed", { stage_error: error.slice(0, 4000) });
+    await this.tryMove(t, "failed", { stage_error: error.slice(0, 4000) });
   }
 
   // ------------------------------------------------------------ creating + human gates
@@ -508,11 +531,12 @@ export class CodingPipeline {
   async requestChanges(taskId: string, feedback: string): Promise<CodingTask> {
     const t0 = await this.task(taskId);
     if (this.isV2(t0)) return this.v2Command(t0, { type: (t0.stage as string) === "spec_approval" ? "spec.request_changes" : "pr.request_changes", feedback });
-    this.setKv(`feedback:${t0.id}`, feedback);
-    if (t0.stage === "spec_review") this.addSpecMessage(t0.id, "user", feedback, "redraft");
-    if (t0.stage === "spec_review") await this.dispatch(await this.move(t0, "drafting_spec", { stage_error: null }), "spec");
-    else if (t0.stage === "pr_review") await this.dispatch(await this.move(t0, "implementing", { stage_error: null }), "build");
-    else throw new Error("[bad_stage] Changes can be asked for on the spec or the PR");
+    if (t0.stage !== "spec_review" && t0.stage !== "pr_review") throw new Error("[bad_stage] Changes can be asked for on the spec or the PR");
+    const onSpec = t0.stage === "spec_review";
+    const t = await this.move(t0, onSpec ? "drafting_spec" : "implementing", { stage_error: null });
+    this.setKv(`feedback:${t.id}`, feedback);
+    if (onSpec) this.addSpecMessage(t.id, "user", feedback, "redraft");
+    await this.dispatch(t, onSpec ? "spec" : "build");
     return this.view(await this.task(taskId));
   }
 
@@ -530,12 +554,12 @@ export class CodingPipeline {
   async cancel(taskId: string): Promise<CodingTask> {
     const t = await this.task(taskId);
     if (this.isV2(t)) return this.v2Command(t, { type: "cancel" });
+    if (t.stage !== "cancelled") await this.settle(t, "cancelled");
     for (const j of this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE task_id = ? AND status != 'done'`, t.id).toArray()) {
       if (j.sent_to) this.runnerSocket(j.sent_to)?.send(JSON.stringify({ type: "cancel", jobId: j.id }));
       this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), j.id);
     }
     this.sql.exec(`DELETE FROM deploy_checks WHERE task_id = ?`, t.id);
-    await this.move(t, "cancelled");
     await this.env.DB.prepare(`UPDATE tasks SET status = 'cancelled', finished_at = ? WHERE id = ?`).bind(Date.now(), t.id).run();
     return this.view(await this.task(taskId));
   }
@@ -576,33 +600,42 @@ export class CodingPipeline {
   /** Builds the job (fresh tokens) for a queued row and hands it to its host, if one is there. */
   private async send(row: JobRow): Promise<void> {
     const t = await this.task(row.task_id).catch(() => null);
-    if (!t) return void this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), row.id);
+    if (!t || t.stage === "cancelled") return void this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), row.id);
+    // Two callers can be sending the same row (a runner says hello while it's being queued), and a
+    // cancel can land while it's built: after that wait, only a row that's still queued goes on.
+    const queued = () => this.sql.exec(`SELECT 1 FROM coding_jobs WHERE id = ? AND status = 'queued'`, row.id).toArray().length > 0;
     let job: CodingJob;
     try {
       job = row.v2 ? await this.buildV2Job(row, t) : await this.buildJob(row, t);
     } catch (err) {
+      if (!queued()) return;
       this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), row.id);
       // Building a v2 job reaches GitHub and the api connection: a failure there is worth a retry of the turn.
       if (row.v2) return void (await this.specTask(t.id).jobResult(this.v2Ref(row), { ok: false, error: (err as Error).message, failure: { reason: "transport_error", message: (err as Error).message, retryable: true } }));
       return this.onFailure(t, row.purpose as JobPurpose, (err as Error).message);
     }
+    if (!queued()) return;
+    // Marked as sent before it goes out, in the same breath as the check above.
     const now = Date.now();
     if (row.target === "cloud") {
-      const r = await this.env.COMPUTER.get(this.env.COMPUTER.idFromName(this.accountId())).startCodingJob(this.accountId(), job);
+      this.sql.exec(`UPDATE coding_jobs SET status = 'sent', sent_to = 'cloud', sent_at = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ?`, now, now + CLOUD_LEASE_MS, row.id);
+      const r = await this.env.COMPUTER.get(this.env.COMPUTER.idFromName(this.accountId()))
+        .startCodingJob(this.accountId(), job)
+        .catch((err: Error) => ({ accepted: false, error: err.message }));
       if (!r.accepted) {
+        if (!this.sentJob(row.id, "cloud")) return; // cancelled while it was starting
         this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ? WHERE id = ?`, Date.now(), row.id);
         if (row.v2) return void (await this.specTask(t.id).jobResult(this.v2Ref(row), { ok: false, error: r.error ?? "The Computer couldn't start the job" }));
         return this.onFailure(t, row.purpose as JobPurpose, r.error ?? "The Computer couldn't start the job");
       }
-      this.sql.exec(`UPDATE coding_jobs SET status = 'sent', sent_to = 'cloud', sent_at = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ?`, now, now + CLOUD_LEASE_MS, row.id);
     } else {
       const agentJob = job.op === "spec" || job.op === "build" || job.op === "review" || job.op === "rebase" ? job : null;
       // A job on a non-OpenRouter connection needs a runner that builds its client by driver (protocol 4); v2 jobs need 5.
       const minProtocol = row.v2 ? V2_RUNNER_PROTOCOL : agentJob?.llm?.driver && agentJob.llm.driver !== "openrouter" ? 4 : 0;
       const ws = this.pickRunner(row.target.slice("runner:".length), agentJob ? agentJob.driver : null, minProtocol);
       if (!ws) return void (await this.changed(t)); // stays queued until a runner connects
-      ws.ws.send(JSON.stringify({ type: "job", job }));
       this.sql.exec(`UPDATE coding_jobs SET status = 'sent', sent_to = ?, sent_at = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ?`, ws.runnerId, now, now + LEASE_MS, row.id);
+      ws.ws.send(JSON.stringify({ type: "job", job }));
     }
     await this.armAlarm();
     await this.changed(t);
@@ -797,7 +830,8 @@ export class CodingPipeline {
     for (const d of due) {
       const t = await this.task(d.task_id).catch(() => null);
       if (!t) this.sql.exec(`DELETE FROM deploy_checks WHERE task_id = ?`, d.task_id);
-      else await this.serverDeploy(t, d.purpose, null);
+      // One task's trouble (it moved on while the deploy was checked) mustn't hold up the others or the leases.
+      else await this.serverDeploy(t, d.purpose, null).catch((err) => console.error("deploy check failed", d.task_id, err));
     }
     await this.reclaimExpired();
     await this.armAlarm();
@@ -815,8 +849,10 @@ export class CodingPipeline {
     }
     const expired = this.sql.exec<JobRow>(`SELECT * FROM coding_jobs WHERE status = 'sent' AND lease_until IS NOT NULL AND lease_until <= ?`, now).toArray();
     for (const j of expired) {
-      if (j.sent_to && j.sent_to !== "cloud") this.runnerSocket(j.sent_to)?.send(JSON.stringify({ type: "cancel", jobId: j.id }));
       const t = await this.task(j.task_id).catch(() => null);
+      // It may have finished, or shown a sign of life, while an earlier one was handled.
+      if (!this.sql.exec(`SELECT 1 FROM coding_jobs WHERE id = ? AND status = 'sent' AND lease_until <= ?`, j.id, now).toArray().length) continue;
+      if (j.sent_to && j.sent_to !== "cloud") this.runnerSocket(j.sent_to)?.send(JSON.stringify({ type: "cancel", jobId: j.id }));
       if (!t || j.attempts >= MAX_ATTEMPTS || now - j.created_at > JOB_DEADLINE_MS) {
         this.sql.exec(`UPDATE coding_jobs SET status = 'done', finished_at = ?, lease_until = NULL WHERE id = ?`, now, j.id);
         const error = j.target === "cloud" ? "The cloud agent stopped responding." : "Your runner stopped responding. Check that `npx shipwith@latest runner` is still running, then retry.";
@@ -868,7 +904,7 @@ export class CodingPipeline {
       await this.cancel(t.id);
       return;
     }
-    const merged = await this.move(t, "merged", { head_sha: ev.mergeSha ?? t.head_sha });
+    const merged = await this.settle(t, "merged", { head_sha: ev.mergeSha ?? t.head_sha });
     const p = await this.project(t.project_id);
     if (p.coding.deploy.kind === "none") {
       await this.move(merged, "deployed");

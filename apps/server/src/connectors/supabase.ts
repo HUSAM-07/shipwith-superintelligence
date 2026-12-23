@@ -278,7 +278,10 @@ export async function applyMigration(io: ApplyIO, project: SupabaseProject, name
     };
     io.save(st);
     io.ctx.progress(st.view);
-    // Never touch the database with a migration that fails as a whole.
+  }
+  if (st.view.status === "checking") {
+    // Never touch the database with a migration that fails as a whole. An interrupted check starts
+    // over: it's rolled back either way.
     const check = await dryRun(io.q, sql);
     if (!check.ok) {
       st.view.status = "failed";

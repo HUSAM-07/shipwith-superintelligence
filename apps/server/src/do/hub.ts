@@ -307,12 +307,10 @@ export class AccountHub extends DurableObject<Env> {
     return toTask(await this.task(accountId, taskId));
   }
 
-  /** Delete an open task. A running task is stopped first (its run is cancelled). */
+  /** Delete an open task. A running task is stopped first (the run it started, if it has one). */
   async deleteTask(accountId: string, taskId: string): Promise<void> {
     const t = await this.task(accountId, taskId);
-    if (t.status === "running" && t.bot_id && t.run_id) {
-      await this.env.BOT.get(this.env.BOT.idFromName(t.bot_id)).cancelRun(t.run_id).catch(() => {});
-    }
+    if (t.status === "running" && t.bot_id) await this.env.BOT.get(this.env.BOT.idFromName(t.bot_id)).cancelTask(t.id).catch(() => {});
     await this.env.DB.prepare(`DELETE FROM tasks WHERE id = ?`).bind(t.id).run();
     if (t.bot_id) await this.dispatch(accountId, t.bot_id);
     await this.publishBoard(t.project_id);
@@ -341,7 +339,7 @@ export class AccountHub extends DurableObject<Env> {
       this.env.DB.prepare(`DELETE FROM projects WHERE id = ? AND account_id = ?`).bind(projectId, accountId),
     ]);
     for (const t of running.results ?? []) {
-      if (t.bot_id && t.run_id) await this.env.BOT.get(this.env.BOT.idFromName(t.bot_id)).cancelRun(t.run_id).catch(() => {});
+      if (t.bot_id) await this.env.BOT.get(this.env.BOT.idFromName(t.bot_id)).cancelTask(t.id).catch(() => {});
     }
     await this.publishBoard(projectId);
   }
@@ -361,7 +359,8 @@ export class AccountHub extends DurableObject<Env> {
       .first<TaskRow>();
     if (!next) return;
     try {
-      const res = await this.env.BOT.get(this.env.BOT.idFromName(botId)).wake({
+      const bot = this.env.BOT.get(this.env.BOT.idFromName(botId));
+      const res = await bot.wake({
         kind: "task",
         text: `Task: ${next.title}${next.body ? `\n\n${next.body}` : ""}\n\n(You were assigned this task on the project's Delegate board, estimated at ~${next.estimate_min} min. Do it end to end, then reply with a short summary of what you did.)`,
         surface: "web",
@@ -371,7 +370,9 @@ export class AccountHub extends DurableObject<Env> {
         dedupeKey: `task:${next.id}`,
         meta: { taskId: next.id },
       });
-      if (res.runId) await this.env.DB.prepare(`UPDATE tasks SET run_id = ? WHERE id = ?`).bind(res.runId, next.id).run();
+      // Queued behind another run: that run isn't the task's. The one that handles it is recorded when it reports.
+      const r = await this.env.DB.prepare(`UPDATE tasks SET run_id = COALESCE(?, run_id) WHERE id = ?`).bind(res.queued ? null : res.runId, next.id).run();
+      if (!r.meta.changes) await bot.cancelTask(next.id); // deleted while the agent was waking
     } catch (err) {
       console.error("task dispatch failed", err);
       await this.taskFinished(accountId, next.id, { status: "failed", cost: 0, runId: "", summary: `Couldn't start: ${(err as Error).message}` });

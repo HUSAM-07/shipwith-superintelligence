@@ -1,6 +1,7 @@
 // The line a chat shows at the end of its messages while the agent works: whether to show it, what
 // it says, and how long the run has gone. Pure, so the wording is tested in one place.
 import type { BotStatus } from "./protocol";
+import { isTerminalRun } from "./run-state";
 import type { RunRecord } from "./types";
 
 /** What the agent is doing this moment, from the live `run.activity` events. */
@@ -17,10 +18,8 @@ export interface RunLine {
   label: string;
 }
 
-const ACTIVE = new Set<RunRecord["status"]>(["queued", "running", "waiting_approval"]);
-
 export function isRunActive(run: Pick<RunRecord, "status"> | undefined | null): boolean {
-  return !!run && ACTIVE.has(run.status);
+  return !!run && !isTerminalRun(run.status);
 }
 
 export function runLine(run: Pick<RunRecord, "status"> | undefined | null, activity: RunActivity | undefined | null, botStatus: BotStatus): RunLine {

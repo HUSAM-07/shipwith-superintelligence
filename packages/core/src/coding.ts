@@ -29,7 +29,8 @@ export const STAGE_LABELS: Record<CodingStage, string> = {
 const NEXT: Record<CodingStage, CodingStage[]> = {
   drafting_spec: ["spec_review", "failed", "cancelled"],
   spec_review: ["drafting_spec", "implementing", "cancelled"],
-  implementing: ["pr_review", "failed", "cancelled"],
+  // "merged": someone merged the PR while the agent was still working on requested changes.
+  implementing: ["pr_review", "merged", "failed", "cancelled"],
   pr_review: ["implementing", "merged", "cancelled"],
   merged: ["deploying", "deployed"],
   deploying: ["deployed", "failed"],
