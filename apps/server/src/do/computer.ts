@@ -5,6 +5,10 @@
 // COMPUTER_SLEEP_AFTER_MINUTES of inactivity (snapshot → destroy) and wakes on the next
 // tool call (start from snapshot), so an idle computer costs ~nothing.
 //
+// It's asleep, waking, awake or stopping. `wake` is the only way in and `sleep` the only way out:
+// everything that runs on it holds it for as long as it runs (`hold`), it never stops while held,
+// and work that arrives while it's stopping waits for that to finish, then wakes it again.
+//
 // /workspace is also backed up to R2 (a tar.gz streamed as a multipart upload), because the
 // container's disk is ephemeral: Cloudflare can restart it at any time without telling this
 // DO, and a snapshot only exists when it went to sleep cleanly (it can be days old). Backups
@@ -59,6 +63,10 @@ const MAX_NOTICES = 5;
  * next wake start clean on the new image and bring /workspace back from the R2 backup.
  */
 const IMAGE_REV = "2026-10-30-iproute2";
+/** The longest one process keeps the computer from sleeping: past this it has hung (a coding job's own deadline is the same). */
+const MAX_HOLD_MS = 2 * 60 * 60_000;
+/** An unfinished Claude sign-in is dropped after this, so the binary waiting for a code doesn't keep the computer awake. */
+const LOGIN_MS = 15 * 60_000;
 /** Back up this long after the last command... */
 const BACKUP_DEBOUNCE_MS = 2 * 60_000;
 /** ...but no later than this after the first unsaved change. */
@@ -170,10 +178,42 @@ export class Computer extends DurableObject<Env> {
   }
 
   private waking: Promise<void> | null = null;
+  private stopping: Promise<void> | null = null;
+  /** What's running on it now. Only in memory: if this object is evicted, so is what it was waiting for. */
+  private held = 0;
+
+  /** Keeps the computer awake until released. Taken before waking it, so it can't stop in between. */
+  private hold(changed: boolean): () => void {
+    this.held++;
+    let open = true;
+    const release = () => {
+      if (!open) return;
+      open = false;
+      clearTimeout(timer);
+      this.held--;
+      this.touch(changed);
+    };
+    const timer = setTimeout(release, MAX_HOLD_MS);
+    return release;
+  }
+
+  /** Wakes the computer and runs `fn` on it, holding it meanwhile. `changed`: it may have modified files. */
+  private async use<T>(changed: boolean, fn: (c: Container) => Promise<T>): Promise<T> {
+    const release = this.hold(changed);
+    try {
+      await this.wake();
+      return await fn(this.container!);
+    } finally {
+      release();
+    }
+  }
 
   /** Start the container if needed. Concurrent callers share one wake, so nobody runs before the restore finishes. */
   private wake(): Promise<void> {
-    this.waking ??= this.startContainer().finally(() => {
+    this.waking ??= (async () => {
+      await this.stopping;
+      await this.startContainer();
+    })().finally(() => {
       this.waking = null;
     });
     return this.waking;
@@ -290,7 +330,8 @@ export class Computer extends DurableObject<Env> {
     if (!c || !c.running) return;
     const now = Date.now();
     const last = this.num("last_active");
-    if (now - last >= this.sleepAfterMs - 1000) {
+    if (this.held) this.kvSet("last_active", String(now)); // still working
+    else if (now - last >= this.sleepAfterMs - 1000) {
       await this.sleep();
       return;
     }
@@ -301,12 +342,22 @@ export class Computer extends DurableObject<Env> {
     this.scheduleAlarm();
   }
 
-  /** Back up /workspace, snapshot the machine and stop it. The next tool call wakes it. */
-  async sleep(): Promise<{ snapshot: string | null }> {
+  /**
+   * Back up /workspace, snapshot the machine and stop it. The next tool call wakes it. Stays awake
+   * (`busy`) if something is running on it, or used it while it was being saved.
+   */
+  async sleep(): Promise<{ snapshot: string | null; busy?: boolean }> {
     const c = this.container;
-    if (!c || !c.running) return { snapshot: this.kvGet("snapshot") };
-    this.terminals.closeAll("The computer went to sleep.");
+    if (!c || !c.running || this.stopping) return { snapshot: this.kvGet("snapshot") };
+    const lastActive = this.kvGet("last_active");
+    const busy = () => this.held > 0 || this.kvGet("last_active") !== lastActive;
+    const stayAwake = () => {
+      this.scheduleAlarm();
+      return { snapshot: null, busy: true };
+    };
+    if (busy()) return stayAwake();
     if (this.kvGet("dirty_since")) await this.backup().catch((err) => console.error("workspace backup failed", err));
+    if (busy()) return stayAwake();
     let id: string | null = null;
     try {
       const snap = await c.snapshotContainer({ name: `shipwith-${Date.now()}` });
@@ -323,8 +374,16 @@ export class Computer extends DurableObject<Env> {
       }
       // R2 has /workspace, and the generation check restores it over an older snapshot.
     }
-    await c.destroy().catch(() => {});
-    this.kvSet("slept_at", String(Date.now()));
+    // The last check and the stop have no await between them: from here on, new work waits for `stopping`.
+    if (busy()) return stayAwake();
+    this.terminals.closeAll("The computer went to sleep.");
+    this.stopping = (async () => {
+      await c.destroy().catch(() => {});
+      this.kvSet("slept_at", String(Date.now()));
+    })().finally(() => {
+      this.stopping = null;
+    });
+    await this.stopping;
     return { snapshot: id };
   }
 
@@ -462,22 +521,21 @@ export class Computer extends DurableObject<Env> {
 
   /** `changes`: whether the command may modify files (and so needs a backup). */
   private async run(command: string, opts: { cwd?: string; timeoutMs?: number }, changes: boolean): Promise<ExecResult> {
-    const c = this.container;
-    if (!c) return this.virtualExec(command, opts.cwd ?? "/workspace");
-    await this.wake();
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 120_000);
-    try {
-      const proc = await c.exec(["bash", "-lc", command], { cwd: opts.cwd ?? "/workspace", signal: ctrl.signal, stdout: "pipe", stderr: "pipe" });
-      const out = await proc.output();
-      return { stdout: clip(dec.decode(out.stdout)), stderr: clip(dec.decode(out.stderr)), exitCode: out.exitCode };
-    } catch (err) {
-      if (ctrl.signal.aborted) return { stdout: "", stderr: `Timed out after ${opts.timeoutMs ?? 120_000}ms`, exitCode: 124 };
-      throw err;
-    } finally {
-      clearTimeout(timer);
-      this.touch(changes);
-    }
+    if (!this.container) return this.virtualExec(command, opts.cwd ?? "/workspace");
+    return this.use(changes, async (c) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 120_000);
+      try {
+        const proc = await c.exec(["bash", "-lc", command], { cwd: opts.cwd ?? "/workspace", signal: ctrl.signal, stdout: "pipe", stderr: "pipe" });
+        const out = await proc.output();
+        return { stdout: clip(dec.decode(out.stdout)), stderr: clip(dec.decode(out.stderr)), exitCode: out.exitCode };
+      } catch (err) {
+        if (ctrl.signal.aborted) return { stdout: "", stderr: `Timed out after ${opts.timeoutMs ?? 120_000}ms`, exitCode: 124 };
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    });
   }
 
   async readFile(path: string): Promise<string> {
@@ -501,11 +559,11 @@ export class Computer extends DurableObject<Env> {
       if (bytes.byteLength > maxBytes) throw new Error(`${p} is too large to preview`);
       return bytes;
     }
-    await this.wake();
     const f = shQuote(p);
-    const proc = await this.container!.exec(["bash", "-c", `[ -f ${f} ] || exit 2; [ "$(stat -c %s -- ${f})" -le ${maxBytes} ] || exit 3; cat -- ${f}`], { stdout: "pipe", stderr: "pipe" });
-    const out = await proc.output();
-    this.touch(false);
+    const out = await this.use(false, async (c) => {
+      const proc = await c.exec(["bash", "-c", `[ -f ${f} ] || exit 2; [ "$(stat -c %s -- ${f})" -le ${maxBytes} ] || exit 3; cat -- ${f}`], { stdout: "pipe", stderr: "pipe" });
+      return proc.output();
+    });
     if (out.exitCode === 2) throw new Error(`No such file: ${p}`);
     if (out.exitCode === 3) throw new Error(`${p} is too large to preview`);
     if (out.exitCode !== 0) throw new Error(dec.decode(out.stderr).trim() || `cannot read ${p}`);
@@ -524,12 +582,11 @@ export class Computer extends DurableObject<Env> {
       );
       return;
     }
-    await this.wake();
     const dir = p.slice(0, p.lastIndexOf("/")) || "/";
-    const body = new Blob([content]).stream();
-    const proc = await this.container!.exec(["bash", "-c", `mkdir -p ${shQuote(dir)} && cat > ${shQuote(p)}`], { stdin: body, stdout: "pipe", stderr: "pipe" });
-    const out = await proc.output();
-    this.touch(true);
+    const out = await this.use(true, async (c) => {
+      const proc = await c.exec(["bash", "-c", `mkdir -p ${shQuote(dir)} && cat > ${shQuote(p)}`], { stdin: new Blob([content]).stream(), stdout: "pipe", stderr: "pipe" });
+      return proc.output();
+    });
     if (out.exitCode !== 0) throw new Error(dec.decode(out.stderr).trim() || `cannot write ${p}`);
   }
 
@@ -609,7 +666,7 @@ export class Computer extends DurableObject<Env> {
   async servers(): Promise<{ state: "running" | "sleeping" | "unavailable"; servers: Listener[] }> {
     const c = this.container;
     if (c) {
-      if (!c.running || this.waking) return { state: "sleeping", servers: [] };
+      if (!c.running || this.waking || this.stopping) return { state: "sleeping", servers: [] };
       return { state: "running", servers: parseListeners(await this.shell(LISTENERS_COMMAND).catch(() => "")) };
     }
     if (this.env.PREVIEW_DEV_HOST_PORTS !== "true") return { state: "unavailable", servers: [] };
@@ -629,8 +686,8 @@ export class Computer extends DurableObject<Env> {
 
   /** A login shell in a real PTY, as the same user and in the same place as the agents' commands. */
   private async containerTerminal(size: { cols: number; rows: number }, onOutput: (bytes: Uint8Array) => void, onExit: (code: number) => void): Promise<TerminalProcess> {
-    await this.wake();
-    const proc = await this.container!.exec(["bash", "-lc", "export TERM=xterm-256color COLORTERM=truecolor; exec bash -l"], { cwd: "/workspace", pty: size, stdin: "pipe", stdout: "pipe" });
+    // Held only while it starts: after that typing keeps the computer awake, not an open terminal.
+    const proc = await this.use(false, (c) => c.exec(["bash", "-lc", "export TERM=xterm-256color COLORTERM=truecolor; exec bash -l"], { cwd: "/workspace", pty: size, stdin: "pipe", stdout: "pipe" }));
     const stdin = proc.stdin!.getWriter();
     void (async () => {
       const reader = proc.stdout!.getReader();
@@ -817,17 +874,25 @@ export class Computer extends DurableObject<Env> {
     return {
       kind: "container",
       spawn: async (command, args, opts = {}): Promise<ProcessHandle> => {
-        await this.wake();
         const stdin = new TransformStream<Uint8Array, Uint8Array>();
         const writer = stdin.writable.getWriter();
         const ctrl = new AbortController();
         const line = `${exports({ HOME: AGENT_HOME, ...opts.env })}exec ${[command, ...args].map(shq).join(" ")}`;
-        const proc = await c.exec(["bash", "-lc", line], { cwd: opts.cwd ?? AGENT_HOME, stdin: stdin.readable, stdout: "pipe", stderr: "pipe", signal: ctrl.signal });
+        // Held until the process exits: an agent can work for an hour without another command from us.
+        const release = this.hold(true);
+        let proc: ExecProcess;
+        try {
+          await this.wake();
+          proc = await c.exec(["bash", "-lc", line], { cwd: opts.cwd ?? AGENT_HOME, stdin: stdin.readable, stdout: "pipe", stderr: "pipe", signal: ctrl.signal });
+        } catch (err) {
+          release();
+          throw err;
+        }
+        void proc.exitCode.then(release, release);
         let stderr = "";
         void (async () => {
           for await (const chunk of proc.stderr!.pipeThrough(new TextDecoderStream())) stderr = (stderr + chunk).slice(-8000);
         })().catch(() => {});
-        this.touch(true);
         return {
           lines: splitLines(proc.stdout!.pipeThrough(new TextDecoderStream()) as unknown as AsyncIterable<string>),
           write: (l) => writer.write(enc.encode(`${l}\n`)),
@@ -836,15 +901,16 @@ export class Computer extends DurableObject<Env> {
             ctrl.abort();
             proc.kill();
           },
-          exited: proc.exitCode.finally(() => this.touch(true)),
+          exited: proc.exitCode,
           stderr: () => stderr,
         };
       },
       exec: (command, opts = {}) => this.run(`${exports({ HOME: AGENT_HOME, ...opts.env })}${command}`, { cwd: opts.cwd ?? AGENT_HOME, timeoutMs: opts.timeoutMs }, false),
       readFileBase64: async (path) => {
-        await this.wake();
-        const proc = await c.exec(["bash", "-c", `base64 -w0 ${shq(path)}`], { stdout: "pipe", stderr: "pipe" });
-        const out = await proc.output();
+        const out = await this.use(false, async () => {
+          const proc = await c.exec(["bash", "-c", `base64 -w0 ${shq(path)}`], { stdout: "pipe", stderr: "pipe" });
+          return proc.output();
+        });
         if (out.exitCode !== 0) throw new Error(`Can't read ${path}`);
         return dec.decode(out.stdout).trim();
       },
@@ -906,6 +972,8 @@ export class Computer extends DurableObject<Env> {
     const proc = await this.agentHost().spawn("script", ["-qfc", "claude auth login", "/dev/null"], { env: { BROWSER: "none" } });
     const state = { proc, output: "" };
     this.login = state;
+    const expire = setTimeout(() => this.login === state && void this.claudeLoginCancel(), LOGIN_MS);
+    void proc.exited.catch(() => {}).then(() => clearTimeout(expire));
     void (async () => {
       for await (const l of proc.lines) state.output = `${state.output}${l}\n`.slice(-6000);
     })().catch(() => {});

@@ -28,6 +28,9 @@ import {
   runPlan,
   safeJsonParse,
   selectBatch,
+  advanceRun,
+  amendRun,
+  isTerminalRun,
   type AgentEvent,
   type ApiProviderId,
   type Approval,
@@ -58,7 +61,9 @@ import {
   type PlanIO,
   type ReplyTarget,
   type Routine,
+  type RunAmend,
   type RunRecord,
+  type RunStatus,
   type ServerEvent,
   type Span,
   type StepInput,
@@ -107,7 +112,6 @@ export interface WakeInput {
   meta?: Record<string, unknown>;
 }
 
-const ACTIVE = new Set(["queued", "running", "waiting_approval"]);
 
 type TranscriptRow = {
   seq: number;
@@ -752,7 +756,7 @@ export class BotAgent extends DurableObject<Env> {
       startedAt: Date.now(),
     };
     // Synchronous claim (no await between check and insert) — the DO is single-threaded.
-    this.saveRunSync(run);
+    this.insertRun(run);
     for (const e of batch) this.sql.exec(`UPDATE inbox SET status = 'running', run_id = ? WHERE id = ?`, run.id, e.id);
     this.emitNow({ type: "run.status", botId: run.botId, run });
     this.emitNow({ type: "bot.updated", bot: { id: run.botId, status: "working" } });
@@ -770,13 +774,13 @@ export class BotAgent extends DurableObject<Env> {
         this.ctx.waitUntil(this.headStart(run.id));
       }
     } catch (err) {
-      run.status = "failed";
-      run.error = `engine start failed: ${(err as Error).message}`;
-      run.endedAt = Date.now();
-      this.saveRunSync(run);
-      for (const e of batch) this.sql.exec(`UPDATE inbox SET status = 'pending', run_id = NULL WHERE id = ?`, e.id);
-      this.emitNow({ type: "run.status", botId: run.botId, run });
-      if (isUnattended(run.primaryKind)) this.notifyRunFinished(run);
+      const failed = this.moveRun(run.id, "failed", `engine start failed: ${(err as Error).message}`);
+      // Stopped while the engine was starting: Stop has closed the run and used up its messages.
+      if (failed.status === "failed") {
+        for (const e of batch) this.sql.exec(`UPDATE inbox SET status = 'pending', run_id = NULL WHERE id = ?`, e.id);
+        this.emitNow({ type: "run.status", botId: run.botId, run: failed });
+        if (isUnattended(run.primaryKind)) this.notifyRunFinished(failed);
+      }
       throw err;
     }
     this.scheduleAlarm();
@@ -827,23 +831,34 @@ export class BotAgent extends DurableObject<Env> {
     await runPlan(io, { maxIterations: Number(this.env.MAX_ITERATIONS) || 24 });
   }
 
-  private saveRunSync(run: RunRecord): void {
-    if (["completed", "failed", "cancelled", "skipped"].includes(run.status)) {
-      const before = this.sql.exec<{ status: string }>(`SELECT status FROM runs WHERE id = ?`, run.id).toArray()[0]?.status;
-      // One structured line per finished run, so Workers Logs can be searched by a reported thread ID.
-      if (before !== run.status) {
-        console.log({ message: "run ended", threadId: run.threadId ?? null, runId: run.id, botId: run.botId, accountId: this.config().accountId, status: run.status, error: run.error ?? null, steps: run.steps, surface: run.surface });
-      }
+  private insertRun(run: RunRecord): void {
+    this.sql.exec(`INSERT INTO runs (id, status, data, started_at, updated_at) VALUES (?, ?, ?, ?, ?)`, run.id, run.status, JSON.stringify(run), run.startedAt, Date.now());
+  }
+
+  // The only two ways a stored run changes (see run-state.ts in @shipwith/core). Both read the row
+  // and write it back with no await between, so a copy read before an await never lands on top.
+
+  /** Moves the run if the table allows it. Returns it as stored: unchanged when the move was refused. */
+  private moveRun(runId: string, to: RunStatus, error?: string | null): RunRecord {
+    const cur = this.getRunSync(runId);
+    const next = advanceRun(cur, to, Date.now(), error);
+    if (next === cur) return cur;
+    this.writeRun(next);
+    // One structured line per finished run, so Workers Logs can be searched by a reported thread ID.
+    if (isTerminalRun(to)) {
+      console.log({ message: "run ended", threadId: next.threadId ?? null, runId, botId: next.botId, accountId: this.config().accountId, status: to, error: next.error ?? null, steps: next.steps, surface: next.surface });
     }
-    this.sql.exec(
-      `INSERT INTO runs (id, status, data, started_at, updated_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data, updated_at = excluded.updated_at`,
-      run.id,
-      run.status,
-      JSON.stringify(run),
-      run.startedAt,
-      Date.now(),
-    );
+    return next;
+  }
+
+  private amendRun(runId: string, change: RunAmend): RunRecord {
+    const next = amendRun(this.getRunSync(runId), change);
+    this.writeRun(next);
+    return next;
+  }
+
+  private writeRun(run: RunRecord): void {
+    this.sql.exec(`UPDATE runs SET status = ?, data = ?, updated_at = ? WHERE id = ?`, run.status, JSON.stringify(run), Date.now(), run.id);
   }
 
   private getRunSync(runId: string): RunRecord {
@@ -862,7 +877,7 @@ export class BotAgent extends DurableObject<Env> {
     return contextMap({
       prompt: { bot, coreMemory: store.coreMemory(), skills: store.skillsIndex(), team: store.team(), connections: store.connections?.() ?? [], project: store.project?.() ?? null, setup: store.setup?.() ?? [] },
       model: bot.model || this.models().main,
-      tools: [...CORE_TOOL_NAMES, ...(run && ACTIVE.has(run.status) ? run.loadedTools : [])],
+      tools: [...CORE_TOOL_NAMES, ...(run && !isTerminalRun(run.status) ? run.loadedTools : [])],
       summary: store.compaction(thread)?.summary ?? null,
       history: store.history(thread),
       compactAt: DEFAULT_LIMITS.compactAtTokens,
@@ -917,10 +932,10 @@ export class BotAgent extends DurableObject<Env> {
   }
 
   async cancelRun(runId: string): Promise<RunRecord> {
-    const run = this.getRunSync(runId);
-    if (!ACTIVE.has(run.status)) return run;
-    run.status = "cancelled";
-    this.saveRunSync(run);
+    const before = this.getRunSync(runId);
+    if (isTerminalRun(before.status)) return before;
+    // Closed for good right here: whatever the run was in the middle of can't reopen it.
+    const run = this.moveRun(runId, "cancelled");
     // Unblock any approval wait so the plan reaches its cancel check.
     for (const a of this.sql.exec<{ data: string }>(`SELECT data FROM approvals WHERE run_id = ? AND status = 'pending'`, runId).toArray()) {
       const ap = JSON.parse(a.data) as Approval;
@@ -930,9 +945,6 @@ export class BotAgent extends DurableObject<Env> {
     if (chatJob) await this.hub().chatCancel(this.config().accountId, chatJob).catch(() => {});
     const engine = makeEngine(this.env);
     await engine.cancel(runId).catch(() => {});
-    // The engine may never reach "finish" after a terminate — close out here.
-    run.endedAt = Date.now();
-    this.saveRunSync(run);
     this.sql.exec(`UPDATE inbox SET status = 'consumed' WHERE run_id = ?`, runId);
     this.emitNow({ type: "run.status", botId: run.botId, run });
     this.enqueue({ kind: "tasks.report", runId: run.id });
@@ -1146,6 +1158,11 @@ export class BotAgent extends DurableObject<Env> {
     };
     const r = await this.hub().chatSend(cfg.accountId, job, session?.runnerId ?? null);
     if ("error" in r) return { error: r.error === "update_runner" ? RUNNER_TOO_OLD : NO_RUNNER };
+    // Stopped while the turn was being sent: cancelRun had no job to stop yet, so stop it here.
+    if (isTerminalRun(this.getRunSync(req.runId).status)) {
+      await this.hub().chatCancel(cfg.accountId, jobId).catch(() => {});
+      return { error: "the run was stopped" };
+    }
     this.kvSet(`chat:${jobId}`, { runId: req.runId, thread: req.thread, runnerId: r.runnerId, usage: null, result: null, seen: [] } satisfies ChatState);
     this.kvSet(`chat-run:${req.runId}`, jobId);
     return { jobId, timeoutMs: CHAT_TURN_MS };
@@ -1334,7 +1351,8 @@ export class BotAgent extends DurableObject<Env> {
     return {
       bot: () => self.config(),
       getRun: (runId) => self.getRunSync(runId),
-      saveRun: (run) => self.saveRunSync(run),
+      moveRun: (runId, to, error) => self.moveRun(runId, to, error),
+      amendRun: (runId, change) => self.amendRun(runId, change),
       history(thread) {
         const c = self.sql.exec<{ cutoff_seq: number }>(`SELECT cutoff_seq FROM compaction WHERE thread = ?`, thread).toArray()[0];
         return self.sql
@@ -1391,7 +1409,6 @@ export class BotAgent extends DurableObject<Env> {
       },
       createApproval(a) {
         self.sql.exec(`INSERT INTO approvals (id, run_id, status, data, expires_at) VALUES (?, ?, ?, ?, ?)`, a.id, a.runId, a.status, JSON.stringify(a), a.expiresAt);
-        const run = self.getRunSync(a.runId);
         self.enqueue({ kind: "approval.connectors", approvalId: a.id });
         self.notify({ kind: "approval", title: `${self.config().name} needs your approval`, body: approvalLine(a), data: { approvalId: a.id, runId: a.runId, tool: a.tool } });
         self.emitNow({ type: "bot.updated", bot: { id: a.botId, status: "waiting", attention: self.pendingApprovalCount() } });
@@ -1401,6 +1418,7 @@ export class BotAgent extends DurableObject<Env> {
         self.sql.exec(`UPDATE approvals SET status = ?, data = ? WHERE id = ?`, a.status, JSON.stringify(a), a.id);
         if (a.status !== "pending") self.enqueue({ kind: "notifications.read", where: { approvalId: a.id } });
       },
+      hasPendingApproval: (runId) => self.hasPendingApproval(runId),
       emit: (e) => self.emitNow(e),
       deliverReply: (run, text, target) => deliverReply(self.env, self.config(), text, target ?? null, run.thread),
       putSpan(span) {
@@ -1553,6 +1571,10 @@ export class BotAgent extends DurableObject<Env> {
     return r ? (JSON.parse(r.data) as Approval) : null;
   }
 
+  private hasPendingApproval(runId: string): boolean {
+    return this.sql.exec(`SELECT 1 FROM approvals WHERE run_id = ? AND status = 'pending' LIMIT 1`, runId).toArray().length > 0;
+  }
+
   private pendingApprovalCount(): number {
     return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM approvals WHERE status = 'pending'`).one().n;
   }
@@ -1579,6 +1601,10 @@ export class BotAgent extends DurableObject<Env> {
     this.emitNow({ type: "approval.resolved", botId: a.botId, approval: a });
     this.emitNow({ type: "bot.updated", bot: { id: a.botId, attention: this.pendingApprovalCount() } });
     this.enqueue({ kind: "notifications.read", where: { approvalId: a.id } });
+    // Decided, so the run isn't waiting any more: say so now, and let the watchdog see it if the engine is gone.
+    if (this.getRunSync(a.runId).status === "waiting_approval" && !this.hasPendingApproval(a.runId)) {
+      this.emitNow({ type: "run.status", botId: a.botId, run: this.moveRun(a.runId, "running") });
+    }
     if (a.status !== "expired") {
       const ev = { decision: a.status === "approved" ? ("approved" as const) : ("rejected" as const) };
       const waiter = this.waiters.get(approvalEventName(a.id));
@@ -1673,6 +1699,11 @@ export class BotAgent extends DurableObject<Env> {
     return this.fireRoutine(r, Date.now(), true);
   }
 
+  private routine(rid: string): Routine | null {
+    const r = this.sql.exec<{ data: string }>(`SELECT data FROM routines WHERE id = ?`, rid).toArray()[0];
+    return r ? (JSON.parse(r.data) as Routine) : null;
+  }
+
   private saveRoutine(r: Routine): void {
     this.sql.exec(
       `INSERT INTO routines (id, data, enabled, next_run_at) VALUES (?, ?, ?, ?)
@@ -1693,10 +1724,13 @@ export class BotAgent extends DurableObject<Env> {
       dedupeKey: manual ? `routine:${r.id}:manual:${at}` : `routine:${r.id}:${at}`,
       meta: { routineId: r.id },
     });
+    // It may have been edited or deleted meanwhile: change only its run times, and only if it's still there.
+    const cur = this.routine(r.id);
+    if (!cur) return res;
     // Paused (archived): it didn't run, but it still moves on to its next time.
-    if (!res.paused) r.lastRunAt = at;
-    if (!manual) r.nextRunAt = nextCronRun(r.cron, at, r.tz);
-    this.saveRoutine(r);
+    if (!res.paused) cur.lastRunAt = at;
+    if (!manual && cur.nextRunAt === at) cur.nextRunAt = nextCronRun(cur.cron, at, cur.tz);
+    this.saveRoutine(cur);
     return res;
   }
 
@@ -1729,7 +1763,11 @@ export class BotAgent extends DurableObject<Env> {
       .exec<{ data: string }>(`SELECT data FROM routines WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?`, now)
       .toArray()
       .map((r) => JSON.parse(r.data) as Routine);
-    for (const r of due) await this.fireRoutine(r, r.nextRunAt!).catch((e) => console.error("routine", e));
+    for (const { id, nextRunAt } of due) {
+      // Deleted, turned off or rescheduled while an earlier one was starting.
+      const r = this.routine(id);
+      if (r?.enabled && r.nextRunAt === nextRunAt) await this.fireRoutine(r, nextRunAt!).catch((e) => console.error("routine", e));
+    }
 
     // 2. Heartbeat (opt-in; gated by the cheap model before any full turn).
     const cfg = this.kvGet<BotConfig | null>("config", null);
@@ -1750,7 +1788,7 @@ export class BotAgent extends DurableObject<Env> {
         active.status === "waiting_approval"
           ? this.sql.exec<{ e: number | null }>(`SELECT MAX(expires_at) AS e FROM approvals WHERE run_id = ? AND status = 'pending'`, active.id).one().e
           : null;
-      const stale = active.status === "waiting_approval" ? !!waitingSince && now - waitingSince > 15 * 60_000 : now - updated > 15 * 60_000;
+      const stale = now - (waitingSince ?? updated) > 15 * 60_000;
       if (stale) {
         const st = await makeEngine(this.env).status(active.id).catch(() => "unknown");
         // "unknown" (the engine API didn't answer) is only believed after three checks in a row.
@@ -1781,6 +1819,25 @@ export class BotAgent extends DurableObject<Env> {
       if (r.run_id && this.sql.exec(`SELECT 1 FROM outbox WHERE kind = 'tasks.report' AND payload LIKE ?`, `%${r.run_id}%`).toArray().length) return true;
     }
     return false;
+  }
+
+  /**
+   * A board task was deleted. Not started: it leaves the queue. Started its own run: that stops.
+   * Read by a run that was already going for something else (your chat): that run carries on.
+   */
+  async cancelTask(taskId: string): Promise<void> {
+    const ev = this.sql
+      .exec<InboxRow>(`SELECT * FROM inbox WHERE kind = 'task' AND status IN ('pending', 'running')`)
+      .toArray()
+      .find((r) => safeJsonParse<{ taskId?: string }>(r.meta ?? "{}", {}).taskId === taskId);
+    if (!ev) return;
+    if (ev.status === "pending") {
+      this.sql.exec(`UPDATE inbox SET status = 'skipped' WHERE id = ?`, ev.id);
+      this.emitNow({ type: "inbox.updated", botId: this.config().id });
+      return;
+    }
+    const run = ev.run_id ? this.getRunSync(ev.run_id) : null;
+    if (run?.primaryKind === "task" && run.wakeIds.includes(ev.id)) await this.cancelRun(run.id);
   }
 
   /** Once a day: keep run memo steps for the latest 200 runs and drop consumed wake events older than 30 days. */

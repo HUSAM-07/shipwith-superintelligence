@@ -210,7 +210,7 @@ export function ComputerPage() {
             <div className="text-[12.5px] text-muted-foreground">{status?.detail}</div>
           </div>
           {status?.provider === "cloudflare-container" && status.state === "running" && (
-            <button className="btn btn-outline h-8" onClick={async () => { await api.sleepComputer(); setStatus(await api.computer()); toast("Computer is going to sleep"); }}>
+            <button className="btn btn-outline h-8" onClick={async () => { try { await api.sleepComputer(); toast("Computer is going to sleep"); } catch (e) { toast((e as Error).message, "err"); } setStatus(await api.computer()); }}>
               <Moon size={14} /> Sleep now
             </button>
           )}

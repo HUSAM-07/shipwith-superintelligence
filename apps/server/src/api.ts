@@ -1293,7 +1293,10 @@ api.get("/computer/raw", async (c) => {
     return c.json({ error: "unreadable", detail: (err as Error).message }, 400);
   }
 });
-api.post("/computer/sleep", async (c) => c.json(await computer(c).sleep()));
+api.post("/computer/sleep", async (c) => {
+  const r = await computer(c).sleep();
+  return r.busy ? c.json({ error: "computer_busy", message: "Something is running on the computer. It can sleep once that's done." }, 409) : c.json(r);
+});
 // Live previews of the computer's dev servers (preview/api.ts, preview/router.ts).
 api.route("/computer", previewApi);
 

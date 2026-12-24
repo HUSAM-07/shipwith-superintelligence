@@ -67,7 +67,7 @@ describe("trace spans", () => {
     const llm: ScriptedLLM = new ScriptedLLM((req) => (isSub(req) ? (llm.calls.filter(isSub).length % 2 ? { toolCalls: [call("memory_search", { query: "x" })] } : { content: "done" }) : { content: "ok" }));
     const h = new Harness({ llm, models, store, runtime: runtime(store) });
     const run = store.startRun({ text: "go" });
-    store.getRun(run.id).loadedTools.push("spawn_subagent");
+    store.amendRun(run.id, (r) => ({ loadedTools: [...r.loadedTools, "spawn_subagent"] }));
     store.append({ runId: run.id, thread: run.thread, kind: "tool_call", role: "assistant", text: "", toolCalls: [call("spawn_subagent", { task: "dig" }, "t9")], visible: false });
     const step = { kind: "tool" as const, iteration: 0, callId: "t9", decision: "allow" as const };
     await h.step(run.id, step);

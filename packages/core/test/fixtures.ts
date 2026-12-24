@@ -3,7 +3,8 @@ import type { ChatRequest, ChatResult, LLM } from "../src/llm/openrouter";
 import type { HarnessStore, NewEntry } from "../src/harness/harness";
 import type { Computer, ToolRuntime } from "../src/harness/tools";
 import type { ServerEvent } from "../src/protocol";
-import type { Approval, BotConfig, MemoryItem, RunRecord, Span, TranscriptEntry, WakeEvent } from "../src/types";
+import { advanceRun, amendRun, type RunAmend } from "../src/run-state";
+import type { Approval, BotConfig, MemoryItem, RunRecord, RunStatus, Span, TranscriptEntry, WakeEvent } from "../src/types";
 import { EMPTY_USAGE } from "../src/types";
 import { id } from "../src/util";
 
@@ -58,10 +59,20 @@ export class MemoryStore implements HarnessStore {
   getRun(runId: string) {
     const r = this.runs.get(runId);
     if (!r) throw new Error(`no run ${runId}`);
-    return r;
+    return structuredClone(r); // a copy, as the real store hands out
   }
-  saveRun(run: RunRecord) {
-    this.runs.set(run.id, { ...run });
+  moveRun(runId: string, to: RunStatus, error?: string | null) {
+    const next = advanceRun(this.getRun(runId), to, Date.now(), error);
+    this.runs.set(runId, next);
+    return structuredClone(next);
+  }
+  amendRun(runId: string, change: RunAmend) {
+    const next = amendRun(this.getRun(runId), change);
+    this.runs.set(runId, next);
+    return structuredClone(next);
+  }
+  hasPendingApproval(runId: string) {
+    return [...this.approvals.values()].some((a) => a.runId === runId && a.status === "pending");
   }
   history(thread: string) {
     const c = this.comp.get(thread);

@@ -1,3 +1,58 @@
+# Explicit states, speed and UX (2026-12-23)
+
+From three read-only audits (server states, web states and UX, performance). Items marked (v) were
+re-checked in the source by hand; the rest come from an audit and get a failing test before the fix.
+House style: a pure transition table plus one guarded writer, as in `packages/core/src/runtime/auth.ts`
+(`advanceFlow`) and `pipeline/decide.ts`. One PR per phase.
+
+## Phase 1: runs and the computer (server)
+- [x] `packages/core/src/run-state.ts`: queued, running, waiting_approval, then a terminal state that nothing
+      leaves. Status moves only through `moveRun`; usage, steps and loaded tools through `amendRun`.
+- [x] Every step checks for a stopped run before and after it waits, `startChat` included. Deciding the last
+      approval moves the run back to running at once, so the watchdog can see it.
+- [x] Computer: asleep, waking, awake, stopping. Whatever runs on it holds it (2 h at most); it rechecks just
+      before `destroy()`; work that arrives while it stops waits, then wakes it.
+- [x] Board task to run link: `run_id` only for a run the task started; `cancelTask` retracts a waiting event.
+- [x] Coding v1: stages written only from the stage that was read; jobs marked sent before they go out.
+- [x] Routines: a firing changes only run times, never re-inserts. Migration cards: redo a dry run cut short.
+- [x] `apps/server/test/states.test.ts` covers each race.
+
+## Phase 2: session, socket and sending (web)
+- [ ] Sign-out and session expiry drop all cached account data and close the socket. (v)
+- [ ] CLI approval page ignores late lookups for another code.
+- [ ] Socket: idle, ticketing, opening, syncing, live, waiting. Resync after open, including runs and drafts;
+      heartbeat check; reconnect on online or tab visible.
+- [ ] Outbox: sending, failed (Retry, same clientId), sent. Drafts kept per conversation. (v)
+- [ ] Approval card: pending, deciding, approved, denied, expired, failed, all from the server's answer.
+- [ ] Composer: empty, uploading, uploadFailed, ready. Interrupt only after a send succeeds.
+- [ ] Onboarding: one sequence, finished only by a working connection.
+
+## Phase 3: speed
+Baseline (gzip): entry 160 KB, AppShell 125 KB, shared `spinner` chunk 96 KB, CSS 50 KB; 5.6 MB precached.
+- [ ] Refetch model providers only on `runners.updated`. (v)
+- [ ] Stream API-provider replies, with a `Draft` leaf so one token doesn't re-render the chat. (v: `chat()` only)
+- [ ] `loadOlder`: one request at a time, dedupe, know when history ends. (v)
+- [ ] `/me` and `/providers`: one connections query instead of a loop. Parallel boot.
+- [ ] Indexes (additive migration). Precache only the app shell. Lazy settings, trace, queue and coding pages.
+
+## Phase 4: UX states
+- [ ] One `useAsync` / `useAction`: loading, error with Retry, ready; no silent failures or double submits.
+- [ ] Offline banner, group chat scrolling, panel keyed by agent, unread only when visible, labelled
+      sign-in fields, confirm before revoke and delete.
+- [ ] The user's attached components (waiting for them).
+
+## Phase 5: names
+- [ ] Repo links to `HUSAM-07/shipwith-superintelligence` (old ones redirect today).
+- [ ] npm trusted publisher and any other setting that names the old repo (user).
+- [ ] Cloudflare resource names: see the decision below.
+- [ ] `drake` folder: move what only exists there, then delete on the user's explicit yes.
+
+## Verification, every phase
+`scripts/ci-local.sh` jobs without `.dev.vars`, then the whole flow in the browser: landing, sign-up, connect,
+chat, approval, routine, inbox, coding task, settings, sign-out; dark and light, desktop and 375 px.
+
+---
+
 # agentsUI components and the Cloudflare orange accent (2026-11-29)
 
 Branch `claude/components-orange`. Goal: use components from components.ihusam.tech (agentsUI; the
