@@ -270,15 +270,18 @@ export const board = {
     set((s) => ({ projects: [...s.projects, p] }));
     return p;
   },
-  async updateProject(id: string, b: ProjectInput) {
+  /** True once saved; a failure is said here and the old values come back. */
+  async updateProject(id: string, b: ProjectInput): Promise<boolean> {
     set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...b } : p)) }));
     try {
       const p = await api.updateProject(id, b);
       set((s) => ({ projects: s.projects.map((x) => (x.id === id ? p : x)) }));
       refreshBoard(id, 0);
+      return true;
     } catch (err) {
       toast((err as Error).message, "err");
       await board.loadProjects();
+      return false;
     }
   },
   async deleteProject(id: string) {

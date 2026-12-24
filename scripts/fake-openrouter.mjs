@@ -128,6 +128,10 @@ function reply(body) {
     if (last?.role === "tool") return { content: /Showed the trace of run/.test(text(last)) ? "Here's where the time went: most of it was the model call." : `Couldn't show it: ${text(last)}` };
     return { tool_calls: [call("show_widget", { widget: "trace" })] };
   }
+  // A question with choices: "which host…" → ask_user, which ends the run.
+  if (/which host/i.test(u) && has("ask_user") && last?.role !== "tool") {
+    return { tool_calls: [call("ask_user", { question: "Where should the dashboard run?", options: [{ title: "Cloudflare Workers", summary: "Closest to what you use now", recommended: true }, { title: "Vercel", summary: "Simplest previews" }, { title: "Your own server" }] })] };
+  }
   if (sys.startsWith("You are the wake-up gate")) return { content: JSON.stringify({ proceed: /URGENT|deploy failed/i.test(u), reason: "scripted gate" }) };
   // Auto mode's classifier: stage one answers yes/no, stage two (only when flagged) gives JSON.
   if (sys.startsWith("You are the auto mode classifier")) {

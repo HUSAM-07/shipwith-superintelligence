@@ -5,12 +5,14 @@ import { RUN_DOT } from "../lib/tones";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, ExternalLink, GitPullRequest } from "@/components/icons";
+import { ChangeSummary, type MetricChange } from "@/components/agents-ui/components/change-summary/change-summary";
 import { cn } from "@/lib/utils";
 import { PERMISSIONS } from "./chat/ComposerTools";
 import { IntegrationTile } from "./IntegrationLogo";
 import { api } from "../lib/api";
 import { useAppConnections, type AppId, type Connection } from "../lib/connections";
 import { useStore } from "../lib/store";
+import { weekChanges } from "./overview.logic";
 import { timeAgo } from "./ui";
 
 const FOLDED_KEY = "shipwith.panel.folded";
@@ -78,11 +80,13 @@ export function BotOverview({ bot, onTab }: { bot: BotSummary; onTab: (tab: "Pro
   const [ctx, setCtx] = useState<(ContextMapData & { defaultModel: string }) | null>(null);
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
   const [tasks, setTasks] = useState<CodingTask[] | null>(null);
+  const [week, setWeek] = useState<MetricChange[] | null>(null);
   const connections = useAppConnections();
 
   useEffect(() => {
     api.context(bot.id).then(setCtx, () => setCtx(null));
     api.runs(bot.id, 3).then(setRuns, () => setRuns([]));
+    api.weeks(bot.id).then((w) => setWeek(weekChanges(w.current, w.previous)), () => setWeek(null));
   }, [bot.id, live]);
   useEffect(() => {
     if (!bot.projectId) return setTasks(null);
@@ -105,6 +109,8 @@ export function BotOverview({ bot, onTab }: { bot: BotSummary; onTab: (tab: "Pro
         <Row label="Wakes">{bot.heartbeatMinutes ? `Every ${bot.heartbeatMinutes} min` : "When messaged"}</Row>
         <Row label="Time zone">{bot.timezone}</Row>
       </Card>
+
+      {week && <ChangeSummary title="This week" period="against the 7 days before" changes={week} />}
 
       <Card id="context" title="Context" summary={pct === null ? undefined : `${pct}%`} action={<Link className="text-muted-foreground hover:text-foreground" to={`/app/bot/${bot.id}/context`}>Open the context map →</Link>}>
         {ctx ? (

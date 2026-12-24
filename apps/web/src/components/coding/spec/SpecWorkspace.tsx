@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowUp, Check, Copy, Download, FileText, Loader2, RotateCcw, Sparkle, X } from "@/components/icons";
 import { api, ApiError } from "../../../lib/api";
 import { onCodingEvent, toast } from "../../../lib/store";
+import { confirmAction } from "../../Confirm";
 import { Segmented, timeAgo } from "../../ui";
 import { readSelection, SpecDocument, useSpecEditor, type SpecSelection } from "./SpecDocument";
 import { acceptSuggestion, cleanContent, listSuggestions, rejectSuggestion, suggestReplacement, suggestRevision } from "./suggestions";
@@ -233,11 +234,11 @@ function Workspace({ task, messages, onTask, onMessages, onClose }: { task: Codi
 
   const close = async () => {
     const e = editorRef.current;
-    if (e && listSuggestions(e).length && !window.confirm("Close and drop the agent's pending suggestions? Your own edits are saved.")) return;
+    if (e && listSuggestions(e).length && !(await confirmAction({ title: "Close with suggestions pending?", body: "The agent's suggestions you haven't accepted are dropped. Your own edits are saved.", action: "Close and drop them" }))) return;
     try {
       await flush();
     } catch {
-      if (!window.confirm("Your latest edits couldn't be saved. Close anyway?")) return;
+      if (!(await confirmAction({ title: "Close without saving?", body: "Your latest edits couldn't be saved. Closing now loses them.", action: "Close anyway" }))) return;
     }
     onClose();
   };

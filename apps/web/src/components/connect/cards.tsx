@@ -3,10 +3,13 @@
 // (settings/models, signing in through connect/ConnectionAuth.tsx).
 import { Check, Copy, RefreshCw, Terminal, Trash2 } from "@/components/icons";
 import { useEffect, useState } from "react";
+import { confirmAction } from "../Confirm";
 import { IntegrationTile } from "../IntegrationLogo";
 import { Field } from "../ui";
 import { api, type ConnectorInfo, type GoogleStatus } from "../../lib/api";
 import { actions, toast, useStore } from "../../lib/store";
+
+const confirmDisconnect = (name: string, body: string) => confirmAction({ title: `Disconnect ${name}?`, body: `${body} You can connect it again later.`, action: `Disconnect ${name}` });
 
 export function CopyField({ value, label }: { value: string; label: string }) {
   return (
@@ -71,7 +74,7 @@ export function GoogleCard() {
       {s.configured ? (
         <>
           <p className="text-[12.5px] text-muted-foreground">Ask a bot things like "email Alice the meeting notes" or "write this up as a Doc". Sending email always asks you first, and shipwith never reads your inbox.</p>
-          <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" onClick={async () => { await api.removeConnector("google"); setS(await api.google()); }}>Disconnect Google</button>
+          <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" disabled={busy} onClick={async () => { if (!(await confirmDisconnect("Google", "Your agents can no longer send email or work in Docs."))) return; setBusy(true); try { await api.removeConnector("google"); setS(await api.google()); } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); } }}>Disconnect Google</button>
         </>
       ) : (
         <>
@@ -122,7 +125,7 @@ export function SupabaseCard() {
             <button className="btn btn-outline h-8 text-[12.5px]" disabled={busy} onClick={() => run(async () => actions.setSupabase(await api.refreshSupabase()))}>
               <RefreshCw size={13} /> Refresh projects
             </button>
-            <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" disabled={busy} onClick={() => run(async () => { await api.removeConnector("supabase"); actions.setSupabase({ configured: false }); })}>
+            <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" disabled={busy} onClick={async () => (await confirmDisconnect("Supabase", "Your agents can no longer read or change your databases. The databases themselves aren't touched.")) && run(async () => { await api.removeConnector("supabase"); actions.setSupabase({ configured: false }); })}>
               Disconnect Supabase
             </button>
           </div>
@@ -216,7 +219,7 @@ export function TelegramCard() {
                 )}
                 <Links info={info.telegram} kind="telegram" onChange={load} />
                 <p className="text-[12px] text-muted-foreground">In Telegram: just type to talk · <span className="font-mono">/bots</span> · <span className="font-mono">/use &lt;handle&gt;</span> · <span className="font-mono">/routines</span></p>
-                <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" onClick={() => run("tgdel", async () => { await api.removeConnector("telegram"); setTgLink(""); })}>Disconnect Telegram</button>
+                <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" onClick={async () => (await confirmDisconnect("Telegram", "Your bot stops answering there, and linked chats are unlinked.")) && run("tgdel", async () => { await api.removeConnector("telegram"); setTgLink(""); })}>Disconnect Telegram</button>
               </>
             )}
           </section>
@@ -271,7 +274,7 @@ export function SlackCard() {
                 )}
                 <Links info={info.slack} kind="slack" onChange={load} />
                 <p className="text-[12px] text-muted-foreground">In a channel: <span className="font-mono">@shipwith use &lt;handle&gt;</span> binds a bot to that channel.</p>
-                <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" onClick={() => run("sldel", async () => { await api.removeConnector("slack"); setSlackCode(""); })}>Disconnect Slack</button>
+                <button className="btn btn-ghost h-8 text-[12.5px] text-destructive" onClick={async () => (await confirmDisconnect("Slack", "shipwith stops answering in your workspace, and linked channels are unlinked.")) && run("sldel", async () => { await api.removeConnector("slack"); setSlackCode(""); })}>Disconnect Slack</button>
               </>
             )}
           </section>

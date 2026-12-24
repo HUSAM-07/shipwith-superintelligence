@@ -29,9 +29,10 @@ import {
   X,
 } from "@/components/icons";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApprovalCard as AgentsApprovalCard } from "@/components/agents-ui/components/approval-card/approval-card";
+import { DecisionCard } from "@/components/agents-ui/components/decision-card/decision-card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ConnectionBanner } from "./chat/ConnectionBanner";
 import { useConnections, useThisRunnerId } from "../lib/connections";
@@ -46,8 +47,10 @@ import { AttachmentStrip, SentAttachments } from "./chat/ComposerAttachments";
 import { useChatAttachments } from "../lib/preview";
 import { ComposerStatus } from "./chat/ComposerStatus";
 import { RunStatus } from "./chat/RunStatus";
+import { pendingAsk } from "./chat/ask.logic";
+import { LoadError } from "./LoadError";
 import { ShareMenu } from "./chat/ShareMenu";
-import { approvalLabel, isSetupCardData, isWidgetData, type SetupCardData, joinDriverId, LEGACY_PROVIDERS, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
+import { approvalLabel, isAskData, isSetupCardData, isWidgetData, type SetupCardData, joinDriverId, LEGACY_PROVIDERS, type Approval, type Attachment, type BotSummary, type BrowserResult, type MigrationView, type RunRecord, type SupabaseStatus, type ToolCall, type WidgetData } from "@shipwith/core";
 import type { Entry } from "../lib/api";
 import { api } from "../lib/api";
 import { actions, freshIds, streamedIds, toast, useStore, watchChat } from "../lib/store";
@@ -388,6 +391,11 @@ function buildRows(entries: Entry[], bot: BotSummary, approvals: Approval[]): Ro
       for (const c of (e.toolCalls ?? []).filter((c) => c.function.name !== "send_to_user" && c.function.name !== "tool_search")) {
         const last = rows[rows.length - 1];
         const result = results.get(c.id);
+        // A question reads as something the agent said; its options are on the card over the composer.
+        if (isAskData(result?.data)) {
+          rows.push({ kind: "send", entry: e, text: result.data.question, bot });
+          continue;
+        }
         // Once decided, a card stays until the call it was about has its result.
         const found = approvals.find((a) => a.toolCallId === c.id);
         const approval = found?.status === "pending" || !result ? found : undefined;
@@ -426,7 +434,7 @@ function dayLabel(at: number): string {
   return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });
 }
 
-const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" || r.kind === "widget" || r.kind === "setup" ? r.key : r.kind === "migration" || r.kind === "email" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send` : r.kind === "user" ? (r.entry.wake?.clientId ?? r.entry.id) : r.entry.id);
+const rowKey = (r: Row) => (r.kind === "tools" || r.kind === "supabase" || r.kind === "widget" || r.kind === "setup" ? r.key : r.kind === "migration" || r.kind === "email" ? r.call.id : r.kind === "send" ? `${r.entry.id}-send-${r.text.slice(0, 40)}` : r.kind === "user" ? (r.entry.wake?.clientId ?? r.entry.id) : r.entry.id);
 
 /** The Supabase project a call targets, for "Reading acme-prod's schema" before the result names it. */
 function useSupabaseName(call: ToolCall, botId: string | undefined): string | null {
@@ -667,7 +675,18 @@ function DraftReply({ botId }: { botId: string }) {
   );
 }
 
-export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot: BotSummary; panelOpen: boolean; onTogglePanel: () => void; onStartGroup: () => void }) {
+/** Whether this tab is the one on screen. */
+function usePageVisible(): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      document.addEventListener("visibilitychange", f);
+      return () => document.removeEventListener("visibilitychange", f);
+    },
+    () => document.visibilityState === "visible",
+  );
+}
+
+export function ChatView({ bot, panelOpen, covered = false, onTogglePanel, onStartGroup }: { bot: BotSummary; panelOpen: boolean; /** Settings or the panel is over it, so nobody is reading it. */ covered?: boolean; onTogglePanel: () => void; onStartGroup: () => void }) {
   const entries = useStore((s) => s.messages[bot.id]);
   const approvals = useStore((s) => s.approvals);
   const settled = useStore((s) => s.settled);
@@ -686,13 +705,21 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
   const scroller = useRef<HTMLDivElement>(null);
   const [stick, setStick] = useState(true);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadMessages = () => {
+    setLoadError(null);
+    return actions.loadMessages(bot.id).catch((e) => setLoadError((e as Error).message));
+  };
+
   useEffect(() => watchChat(bot.id), [bot.id]);
   useEffect(() => {
-    if (!entries) actions.loadMessages(bot.id).catch(() => {});
-  }, [bot.id, entries]);
+    if (!entries) void loadMessages();
+  }, [bot.id, entries]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Read means seen: not while the tab is in the background or something covers the chat.
+  const seen = usePageVisible() && !covered;
   useEffect(() => {
-    actions.markRead(bot.id);
-  }, [bot.id, entries?.length]);
+    if (seen) actions.markRead(bot.id);
+  }, [bot.id, entries?.length, bot.unread, seen]);
 
   const rows = useMemo(
     () => [...buildRows(entries ?? [], bot, [...approvals, ...Object.values(settled)]), ...(unsent ?? []).map((i) => unsentRow(i, bot.id))],
@@ -775,6 +802,8 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
   };
 
   const working = bot.status === "working";
+  // The question it's waiting on, until you write anything back.
+  const question = useMemo(() => (unsent?.length ? null : pendingAsk(entries ?? [])), [entries, unsent]);
 
   return (
     <div className="relative flex h-full min-w-0 flex-1 flex-col">
@@ -804,11 +833,11 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
               </div>
             </motion.div>
           )}
-          {!entries && (
+          {!entries && (loadError ? <LoadError what="this chat" error={loadError} onRetry={loadMessages} /> : (
             <div className="pt-20 text-center">
               <Thinking />
             </div>
-          )}
+          ))}
           <WidgetActions.Provider value={widgetActions}>
             <AnimatePresence initial={false}>
               {rows.map((r, i) => {
@@ -864,7 +893,16 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
           ),
         })}
         notice={
-          bot.hidden ? (
+          <>
+            {question && (
+              <DecisionCard
+                key={question.id}
+                className="mb-2"
+                decisions={[{ id: question.id, question: question.ask.question, task: bot.name, options: question.ask.options.map((o) => ({ ...o, id: o.title })) }]}
+                onDecide={(_, answer) => void actions.send(bot.id, typeof answer === "string" ? answer : "option" in answer ? answer.option : answer.text)}
+              />
+            )}
+            {bot.hidden ? (
             // Archived: paused until you write to it (sending brings it back) or unarchive it here.
             <div className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2.5 text-[13px] ring-1 ring-border">
               <span className="text-foreground-2">{bot.name} is archived, so its routines and heartbeat are paused. Sending a message brings it back.</span>
@@ -893,7 +931,8 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
               </span>
               <span className="shrink-0 font-medium">Connect →</span>
             </Link>
-          )) || <ConnectionBanner bot={bot} />
+          )) || <ConnectionBanner bot={bot} />}
+          </>
         }
       />
     </div>
@@ -1070,7 +1109,7 @@ export function Composer({
             </motion.div>
           )}
         </AnimatePresence>
-        {notice && <div className="mb-2">{notice}</div>}
+        {notice && <div className="mb-2 empty:hidden">{notice}</div>}
         <AnimatePresence>
           {open && (
             <motion.div

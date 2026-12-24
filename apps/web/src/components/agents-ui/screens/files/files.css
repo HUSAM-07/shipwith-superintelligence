@@ -1,0 +1,401 @@
+/* Folders overview and detail: agentsUI's Files screens (components.ihusam.tech/screens/files), the
+   parts our page draws: folder cards, file tiles, the page art and the drop overlay. The library's
+   own sidebar, tabs, buttons and menus are left out; ours are used. Colours come from our tokens. */
+
+.aui-fs {
+  --fs-raised: var(--card);
+  --fs-tray: var(--muted);
+  --fs-art-ring: color-mix(in srgb, var(--aui-fg-strong) 12%, transparent);
+  --fs-art-line: color-mix(in srgb, var(--aui-fg-strong) 9%, transparent);
+  --fs-art-head: color-mix(in srgb, var(--aui-fg-strong) 20%, transparent);
+  --fs-art-fill: color-mix(in srgb, var(--aui-fg-strong) 5.3%, transparent);
+}
+
+/* ---------- folders ---------- */
+.aui-fs-folders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 11px;
+  margin-top: 16px;
+}
+.aui-fs-folder {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 0 14px 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--fs-raised);
+  box-shadow: var(--aui-shadow-card);
+  color: var(--aui-fg-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow 0.16s ease;
+}
+.aui-fs-folder:hover {
+  box-shadow: var(--shadow-flyout);
+}
+.aui-fs-folder-glyph {
+  flex: none;
+}
+.aui-fs-folder__text {
+  display: grid;
+  min-width: 0;
+}
+.aui-fs-folder b,
+.aui-fs-folder__text b {
+  color: var(--aui-fg-strong);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.aui-fs-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--aui-fg-subtle);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.aui-fs-meta__text {
+  min-width: 0;
+}
+
+/* list view */
+.aui-fs-folder-list {
+  display: grid;
+  margin-top: 12px;
+}
+.aui-fs-folder-list__head,
+.aui-fs-folder[data-view="list"] {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 120px 64px;
+  gap: 12px;
+  align-items: center;
+}
+.aui-fs-folder-list__head {
+  padding: 0 12px 6px;
+  border-bottom: 1px solid var(--aui-divider);
+  color: var(--aui-fg-subtle);
+  font-size: 12px;
+  line-height: 16px;
+}
+.aui-fs-folder-list__head span:first-child {
+  grid-column: 2;
+}
+.aui-fs-folder[data-view="list"] {
+  min-height: 44px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--aui-divider);
+}
+.aui-fs-folder[data-view="list"] .aui-fs-folder-glyph {
+  width: 20px;
+  height: 20px;
+  margin-left: 3px;
+}
+.aui-fs-folder[data-view="list"]:hover {
+  background: var(--aui-hover);
+  box-shadow: inset 0 -1px 0 var(--aui-divider);
+}
+
+/* ---------- file tiles ---------- */
+.aui-fs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr));
+  gap: 16px 12px;
+  margin-top: 16px;
+}
+.aui-fs-grid__cell {
+  min-width: 0;
+}
+.aui-fs-tile {
+  position: relative;
+}
+.aui-fs-tile__btn {
+  display: grid;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.aui-fs-tile__btn:focus-visible {
+  outline: none;
+}
+.aui-fs-tile__btn:disabled {
+  cursor: progress;
+}
+.aui-fs-tile__preview {
+  display: block;
+  height: 151px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--fs-tray);
+  
+  transition: box-shadow var(--aui-dur) var(--aui-ease);
+}
+.aui-fs-tile__btn:focus-visible .aui-fs-tile__preview {
+  outline: 2px solid var(--aui-focus-ring);
+  outline-offset: 2px;
+}
+.aui-fs-tile__doc {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  border-radius: 10px;
+  background: var(--fs-raised);
+  box-shadow: var(--aui-shadow-card);
+  overflow: hidden;
+}
+.aui-fs-tile__btn:hover .aui-fs-art {
+  transform: translateY(-2px) rotate(-1deg);
+}
+.aui-fs-tile__btn:active .aui-fs-tile__doc {
+  transform: scale(0.99);
+}
+.aui-fs-tile__progress {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--aui-muted);
+  overflow: hidden;
+}
+.aui-fs-tile__progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--aui-accent);
+  transition: width 0.16s linear;
+}
+.aui-fs-tile__name {
+  margin-top: 8px;
+  color: var(--aui-fg-strong);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.aui-fs-tile .aui-fs-meta {
+  gap: 0;
+}
+
+/* ---------- page art ---------- */
+.aui-fs-art {
+  position: relative;
+  display: block;
+  margin-left: 8px;
+  transition: transform 0.3s var(--aui-ease);
+}
+.aui-fs-art__page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 52px;
+  padding: 10px 10px 22px;
+  border-radius: 5px 5px 5px 5px;
+  background: var(--fs-raised);
+  box-shadow:
+    0 0 0 1px var(--fs-art-ring),
+    0 4px 8px -2px color-mix(in srgb, var(--aui-fg-strong) 7%, transparent),
+    0 2px 3px -2px color-mix(in srgb, var(--aui-fg-strong) 7%, transparent);
+}
+/* the dog-ear: cover the top-right corner and draw its fold */
+.aui-fs-art__page::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 11px;
+  height: 11px;
+  background: linear-gradient(
+    to bottom left,
+    var(--fs-raised) calc(50% - 0.5px),
+    var(--fs-art-ring) calc(50% - 0.5px) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+}
+.aui-fs-art__image {
+  display: block;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--fs-art-fill);
+}
+.aui-fs-art__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.aui-fs-art__row {
+  display: flex;
+  gap: 3px;
+}
+.aui-fs-art__row i {
+  display: block;
+  flex-basis: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--fs-art-line);
+}
+.aui-fs-art__row i[data-gap] {
+  background: transparent;
+}
+.aui-fs-art__row[data-head] i {
+  background: var(--fs-art-head);
+}
+.aui-fs-art[data-kind="sheet"] .aui-fs-art__row {
+  gap: 5px;
+}
+.aui-fs-art__tag {
+  position: absolute;
+  left: -8px;
+  bottom: 12px;
+  display: block;
+  padding: 3.5px 4px;
+  border-radius: 3px;
+  background: var(--chart-3);
+  color: var(--background);
+  font-size: 9px;
+  line-height: 9px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+.aui-fs-art[data-kind="pdf"] .aui-fs-art__tag {
+  background: var(--destructive);
+}
+.aui-fs-art[data-kind="sheet"] .aui-fs-art__tag {
+  background: var(--success);
+}
+
+.aui-fs-drop {
+  position: absolute;
+  inset: 8px;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--aui-accent) 6%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--aui-accent) 55%, transparent);
+  pointer-events: none;
+}
+.aui-fs-drop__card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--aui-pop);
+  box-shadow: var(--aui-shadow-pop);
+  color: var(--aui-fg);
+  font-size: 13px;
+  font-weight: 500;
+}
+.aui-fs-drop__card svg {
+  color: var(--aui-accent);
+}
+
+/* ---------- motion ---------- */
+.aui-fs-rise {
+  animation: aui-fs-rise 0.42s var(--aui-ease) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+@keyframes aui-fs-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aui-fs-rise {
+    animation: none;
+  }
+  .aui-fs-art,
+  .aui-fs-folder,
+  .aui-fs-tool {
+    transition: none;
+  }
+}
+
+
+/* the folder, in two blues of the chart palette */
+.aui-fs-folder-glyph path:first-child {
+  fill: var(--chart-3);
+}
+.aui-fs-folder-glyph path:last-child {
+  fill: color-mix(in oklab, var(--chart-3) 62%, var(--background));
+}
+/* classic: the preview is a white card in a grey tray */
+.aui-fs-tile__preview {
+  padding: 4px;
+  border-radius: 16px;
+}
+.aui-fs-tile__doc {
+  border-radius: 12px;
+}
+.aui-fs-tile__doc img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@media (max-width: 480px) {
+  .aui-fs-folder-list__head,
+  .aui-fs-folder[data-view="list"] {
+    grid-template-columns: 26px minmax(0, 1fr) 48px;
+  }
+  .aui-fs-folder-list__when {
+    display: none;
+  }
+}
+
+/* The same tiles as rows. */
+.aui-fs-grid[data-view="list"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+[data-view="list"] > .aui-fs-tile {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 48px 6px 0;
+  border-bottom: 1px solid var(--aui-border);
+}
+[data-view="list"] .aui-fs-tile__preview {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 10px;
+}
+[data-view="list"] .aui-fs-tile__doc {
+  border-radius: 10px;
+}
+[data-view="list"] .aui-fs-art {
+  zoom: 0.5;
+}
+[data-view="list"] .aui-fs-art__tag {
+  display: none;
+}
+[data-view="list"] .aui-fs-tile__progress {
+  inset: auto 6px 6px;
+}
+[data-view="list"] :is(.aui-fs-tile__name, .input) {
+  margin-top: 0;
+}
+[data-view="list"] .aui-fs-tile__more {
+  top: 12px;
+  right: 4px;
+}

@@ -2,6 +2,7 @@
 import { KeyRound } from "@/components/icons";
 import { useEffect, useState } from "react";
 import { AppleLogo, GoogleLogo } from "@/components/Brand";
+import { confirmAction } from "../Confirm";
 import { api, type SignInMethods } from "../../lib/api";
 import { toast } from "../../lib/store";
 
@@ -48,6 +49,7 @@ export function SignInMethodsCard() {
     }
   };
   const disconnect = async (p: string, subject: string) => {
+    if (!(await confirmAction({ title: `Stop signing in with ${PROVIDER_NAME[p as keyof typeof PROVIDER_NAME] ?? p}?`, body: "You can no longer sign in to this account that way. Your other ways to sign in keep working.", action: "Disconnect" }))) return;
     setBusy(subject);
     try {
       await api.unlinkProvider(p, subject);

@@ -4,9 +4,10 @@
 // GitHub checks, the newest failure open with its log. Review: AI findings by file and the review
 // guide. Preview: the live preview panel (04) and the deploy. Activity: agent events per turn.
 import type { AgentEvent, CodeFinding, Question, ReviewStop, TaskState } from "@shipwith/core";
-import { AlertTriangle, Check, ExternalLink, FileText, Loader2, MessageSquare, Pencil, Terminal, X } from "@/components/icons";
+import { AlertTriangle, Check, ExternalLink, FileText, Loader2, MessageSquare, Pencil, Terminal } from "@/components/icons";
 import { useEffect, useMemo, useState } from "react";
 import { api, type TaskActivityRow, type TaskCommandBody, type TaskDiff, type TaskSnapshot } from "../../../lib/api";
+import { CommentsPanel } from "@/components/agents-ui/components/comments-panel/comments-panel";
 import { FileDiff } from "../../kobra/file-diff";
 import { TaskList, TaskListItem } from "../../kobra/task-list";
 import { Markdown } from "../../Markdown";
@@ -277,21 +278,9 @@ export function ChangesTab({ s, busy, send }: { s: TaskState; busy: string | nul
 
 function FeedbackBox({ note, setNote, comments, onRemove, busy, onSend }: { note: string; setNote: (s: string) => void; comments: LineComment[]; onRemove: (i: number) => void; busy: boolean; onSend: () => void }) {
   return (
-    <div className="space-y-2 rounded-xl bg-muted/60 p-3 inset-ring inset-ring-border">
+    <div className="space-y-2 rounded-2xl bg-muted p-2">
       {comments.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Line comments">
-          {comments.map((c, i) => (
-            <li key={`${c.path}:${c.line}:${i}`} className="inline-flex max-w-full items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[12px] shadow-card">
-              <span className="truncate font-mono">
-                {c.path}:{c.line}
-              </span>
-              <span className="truncate text-muted-foreground">{c.text}</span>
-              <button aria-label="Remove comment" onClick={() => onRemove(i)} className="text-muted-foreground hover:text-foreground">
-                <X size={12} />
-              </button>
-            </li>
-          ))}
-        </ul>
+        <CommentsPanel title="Line comments" comments={comments.map((c, i) => ({ id: String(i), where: `${c.path}:${c.line}`, text: c.text }))} onRemove={(id) => onRemove(Number(id))} />
       )}
       <textarea aria-label="Feedback" className="input min-h-[64px] w-full text-[13px]" placeholder="Request changes: the builder gets this, and it's posted as a review on the PR." value={note} onChange={(e) => setNote(e.target.value)} />
       <div className="flex justify-end">

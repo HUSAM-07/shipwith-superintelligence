@@ -9,6 +9,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, ApiError, type TaskActivityRow, type TaskCommandBody, type TaskEventRow, type TaskSnapshot } from "../../../lib/api";
 import { SHARED_OPENROUTER } from "../../../lib/connections";
 import { onCodingEvent, toast } from "../../../lib/store";
+import { confirmAction } from "../../Confirm";
 import { ModelPicker } from "../../chat/ModelPicker/ModelPicker";
 import { usePickerSources } from "../../chat/ModelPicker/usePickerSources";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../kobra/tabs";
@@ -222,7 +223,7 @@ function Header({ s, projectId, busy, send, onTab }: { s: TaskState; projectId: 
             </button>
           )}
           {live && s.stage !== "failed" && (
-            <button className="btn h-9 text-muted-foreground" disabled={!!busy} onClick={() => confirm("Cancel this task? The agent stops and its worktree is removed.") && send({ type: "cancel" })}>
+            <button className="btn h-9 text-muted-foreground" disabled={!!busy} onClick={async () => (await confirmAction({ title: "Cancel this task?", body: "The agent stops and its working copy is removed. Anything it pushed stays on GitHub.", action: "Cancel task" })) && send({ type: "cancel" })}>
               <Ban size={15} /> Cancel
             </button>
           )}

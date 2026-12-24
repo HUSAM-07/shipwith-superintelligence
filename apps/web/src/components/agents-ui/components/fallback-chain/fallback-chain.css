@@ -608,9 +608,6 @@
     padding-left: 14px;
     border-left: 1px dashed var(--aui-fbkc-wire);
   }
-  .aui-fbkc__node--to {
-    order: -1;
-  }
 }
 
 /* ---------- classic ---------- */

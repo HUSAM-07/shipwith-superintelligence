@@ -129,6 +129,7 @@ import {
   TextItalic as PTextItalic,
   TextStrikethrough as PTextStrikethrough,
   DownloadSimple as PDownloadSimple,
+  UploadSimple as PUploadSimple,
   ClockCounterClockwise as PClockCounterClockwise,
   ArrowsIn as PArrowsIn,
   type Icon as PhosphorIcon,
@@ -286,5 +287,6 @@ export const Bold = icon(PTextB, "Bold");
 export const Italic = icon(PTextItalic, "Italic");
 export const Strikethrough = icon(PTextStrikethrough, "Strikethrough");
 export const Download = icon(PDownloadSimple, "Download");
+export const Upload = icon(PUploadSimple, "Upload");
 export const History = icon(PClockCounterClockwise, "History");
 export const Minimize2 = icon(PArrowsIn, "Minimize2");
