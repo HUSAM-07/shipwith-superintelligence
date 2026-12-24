@@ -2,7 +2,7 @@
 #
 # npm trusted publishing (OIDC): npm trusts this workflow in this repository, so no npm token is
 # stored anywhere. One-time setup on npmjs.com → shipwith → Settings → Trusted publisher:
-# GitHub Actions, HUSAM-07/shipwith.si, workflow release-cli.yml. The package must exist first (the
+# GitHub Actions, HUSAM-07/shipwith-superintelligence, workflow release-cli.yml. The package must exist first (the
 # first version is published by hand; see docs/coding-agents.md, "Releasing the CLI").
 name: release-cli
 

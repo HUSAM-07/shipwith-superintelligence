@@ -16,7 +16,7 @@ Temporal queue keep their original `drake` names so no data had to move. It foll
 ## 1. Repository layout
 
 ```
-shipwith/   (repo HUSAM-07/shipwith.si)
+shipwith/   (repo HUSAM-07/shipwith-superintelligence)
 ├─ packages/core        @shipwith/core: runtime-agnostic harness (no Cloudflare/Node APIs)
 │   ├─ types.ts           shared domain + wire types
 │   ├─ llm/openrouter.ts  OpenRouter client (tools, prompt caching, usage/cost)
