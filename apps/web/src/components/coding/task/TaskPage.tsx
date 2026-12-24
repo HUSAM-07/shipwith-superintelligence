@@ -114,7 +114,7 @@ export function TaskPage() {
                 return (
                   <TabsTrigger key={t.id} value={t.id} icon={<t.icon size={14} />}>
                     {t.label}
-                    {badge && <span className={`ml-1.5 rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${badge.tone === "warn" ? "bg-warning-subtle text-warning" : "bg-info-subtle text-info"}`}>{badge.count}</span>}
+                    {badge && <span className={`ml-1.5 rounded-full px-1.5 text-[11px] font-medium tabular-nums ${badge.tone === "warn" ? "bg-warning-subtle text-warning" : "bg-info-subtle text-info"}`}>{badge.count}</span>}
                   </TabsTrigger>
                 );
               })}
@@ -197,7 +197,7 @@ function Header({ s, projectId, busy, send, onTab }: { s: TaskState; projectId: 
       </Link>
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-balance">{s.title}</h1>
+          <h1 className="text-[22px] font-medium tracking-[-0.02em] text-balance">{s.title}</h1>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
             <span className={`font-medium ${s.stage === "failed" ? "text-destructive" : "text-foreground-2"}`}>{STAGE_TITLES[s.stage]}</span>
             {live && <span>· {waitingLabel(s)}</span>}
@@ -263,7 +263,7 @@ function Timeline({ s, events, onTab }: { s: TaskState; events: TaskEventRow[]; 
   const items = useMemo(() => timeline(s, events), [s, events]);
   return (
     <aside className="min-w-0 rounded-2xl bg-card p-4 shadow-card lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
-      <h2 className="mb-3 text-[13px] font-semibold text-foreground-2">Timeline</h2>
+      <h2 className="mb-3 text-[13px] font-medium text-foreground-2">Timeline</h2>
       {!items.length ? (
         <p className="text-[13px] text-muted-foreground">Nothing yet.</p>
       ) : (

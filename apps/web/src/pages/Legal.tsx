@@ -13,9 +13,9 @@ function LegalPage({ title, children }: { title: string; children: ReactNode }) 
         <Link to="/" className="mb-10 inline-flex items-center gap-2 text-[14px] text-muted-foreground hover:text-foreground">
           <ArrowLeft size={15} /> <Logo size={20} /> <Wordmark />
         </Link>
-        <h1 className="text-[34px] leading-[41px] font-semibold tracking-[-0.045em]">{title}</h1>
+        <h1 className="text-display-lg font-medium">{title}</h1>
         <p className="mt-2 text-[14px] text-muted-foreground">Last updated {UPDATED}</p>
-        <div className="legal mt-8 space-y-6 text-[15px] leading-[1.6] text-foreground-2 [&_h2]:mt-10 [&_h2]:text-[19px] [&_h2]:font-semibold [&_h2]:text-foreground [&_li]:ml-5 [&_li]:list-disc [&_a]:underline">{children}</div>
+        <div className="legal mt-8 space-y-6 text-[15px] leading-[1.6] text-foreground-2 [&_h2]:mt-10 [&_h2]:text-[19px] [&_h2]:font-medium [&_h2]:text-foreground [&_li]:ml-5 [&_li]:list-disc [&_a]:underline">{children}</div>
       </div>
     </div>
   );

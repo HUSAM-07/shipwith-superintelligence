@@ -7,6 +7,7 @@ import { Avatar, LiquidButton, Logo } from "../components/ui";
 import { AppleLogo, GoogleLogo } from "@/components/Brand";
 import { api, ApiError, setToken } from "../lib/api";
 import { desktop, startAppSignIn, takeAppSignInVerifier } from "../lib/desktop";
+import { liquidSpring, morphSpring } from "../lib/motion";
 
 const MESSAGES: Record<string, string> = {
   invalid_credentials: "That email and password don't match.",
@@ -141,16 +142,16 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
         </div>
       </div>
 
-      <motion.div initial={{ opacity: 0, y: 20, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 200, damping: 24 }} className="w-full max-w-[420px]">
+      <motion.div initial={{ opacity: 0, y: 20, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={morphSpring} className="w-full max-w-[420px]">
         <div className="rounded-3xl bg-card px-7 pt-9 pb-7 ring-1 ring-border sm:px-9">
           <div className="relative flex flex-col items-center text-center">
             {/* The Mac app has no marketing page: its logo goes back to the welcome screen. */}
-            <Link to={desktop ? `/welcome${location.search}` : "/"}>
-              <motion.span whileHover={{ rotate: -6, scale: 1.06 }} transition={{ type: "spring", stiffness: 400, damping: 14 }} className="inline-block">
+            <Link to={desktop ? `/welcome${location.search}` : "/"} aria-label="shipwith home">
+              <motion.span whileHover={{ scale: 1.04 }} transition={liquidSpring} className="inline-block">
                 <Logo size={72} />
               </motion.span>
             </Link>
-            <h1 className="mt-6 text-[28px] leading-[34px] font-semibold tracking-[-0.045em]">{mode === "signup" ? "Hire your first bot" : "Sign in to shipwith"}</h1>
+            <h1 className="mt-6 text-display-md font-medium">{mode === "signup" ? "Hire your first bot" : "Sign in to shipwith"}</h1>
             <p className="mt-2 text-[15px] text-muted-foreground">{mode === "signup" ? "It gets a cloud computer to work on, plus its own memory and schedule." : "Your bots kept working while you were away."}</p>
           </div>
           {(providers.apple || providers.google) && (
@@ -182,18 +183,18 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
           <form onSubmit={submit} className={`relative ${providers.apple || providers.google ? "mt-3" : "mt-8"}`}>
             <div className="grouped bg-muted inset-ring inset-ring-border">
               {mode === "signup" && (
-                <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-tertiary" placeholder="Name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-tertiary" aria-label="Name" placeholder="Name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               )}
-              <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-tertiary" type="email" placeholder="Email" autoComplete="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-              <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-tertiary" type="password" placeholder="Password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+              <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-tertiary" type="email" aria-label="Email" placeholder="Email" autoComplete="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <input className="h-12 w-full bg-transparent px-4 text-[17px] tracking-[-0.02em] outline-none placeholder:text-tertiary" type="password" aria-label="Password" placeholder="Password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
             </div>
             {error && (
-              <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="mt-3 px-1 text-[14px] text-destructive">
+              <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} role="alert" className="mt-3 px-1 text-[14px] text-destructive">
                 {error}
               </motion.p>
             )}
             <LiquidButton type="submit" disabled={busy} className="btn-primary mt-5 h-[50px] w-full text-[17px]">
-              {busy ? "One moment…" : mode === "signup" ? "Create Account" : "Continue"}
+              {busy ? "One moment…" : mode === "signup" ? "Create account" : "Continue"}
             </LiquidButton>
           </form>
           <p className="relative mt-6 text-center text-[15px] text-muted-foreground">

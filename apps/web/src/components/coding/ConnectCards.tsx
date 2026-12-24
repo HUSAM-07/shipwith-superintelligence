@@ -16,7 +16,7 @@ function Head({ logo, title, sub, connected }: { logo: Integration; title: strin
     <div className="flex items-center gap-3">
       <IntegrationTile name={logo} size={44} />
       <div className="min-w-0 flex-1">
-        <h2 className="text-[17px] font-semibold tracking-[-0.02em]">{title}</h2>
+        <h2 className="text-[17px] font-medium tracking-[-0.02em]">{title}</h2>
         <p className="text-[12.5px] text-muted-foreground">{sub}</p>
       </div>
       {connected && (
@@ -108,7 +108,7 @@ function AgentsCard({ setup, busy, run }: CardProps) {
       <Head logo="claude" title="Coding agents" sub="Claude Code and Codex with your own plan (Claude Max, ChatGPT Plus or Pro) or their API keys. shipwith never sees your agent's credentials." />
 
       <div className="space-y-2">
-        <h3 className="text-[13px] font-semibold text-foreground-2">On your machine</h3>
+        <h3 className="text-[13px] font-medium text-foreground-2">On your machine</h3>
         <p className="text-[12.5px] text-muted-foreground">Run this where you're signed in to Claude Code or Codex. It runs your agents in git worktrees under ~/.shipwith and streams what they do here.</p>
         <pre className="overflow-x-auto rounded-xl bg-muted p-3 font-mono text-[12.5px]">{`npx shipwith@latest login${server}\nnpx shipwith@latest runner`}</pre>
         {setup.runners.map((r) => (
@@ -127,7 +127,7 @@ function AgentsCard({ setup, busy, run }: CardProps) {
       </div>
 
       <div className="space-y-2">
-        <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground-2">
+        <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-foreground-2">
           <Cloud size={14} /> In your cloud Computer
         </h3>
         {!cloud.available ? (

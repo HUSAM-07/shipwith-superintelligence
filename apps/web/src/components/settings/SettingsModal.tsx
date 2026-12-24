@@ -11,6 +11,7 @@ import { APPS, Marketplace } from "./Marketplace";
 import type { SectionId } from "./sectionIds";
 import { ModelsSection } from "./models/ModelsSection";
 import { AppearanceSection, DeveloperSection, GeneralSection, NotificationsSection, ProfileSection } from "./sections";
+import { liquidSpring } from "../../lib/motion";
 
 interface NavItem {
   id: SectionId | "computer" | "skills";
@@ -76,6 +77,11 @@ export function SettingsModal({ section, sub = null, onClose }: { section: Secti
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
+          // The dialog itself, not its first button: that drew a focus ring on General in every section.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).focus();
+          }}
           className={cn(
             "fixed z-50 flex overflow-hidden bg-background shadow-lg outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98]",
             // Phones: a full-height sheet. Larger: a centred panel.
@@ -101,7 +107,7 @@ export function SettingsModal({ section, sub = null, onClose }: { section: Secti
                         on ? "text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
                       )}
                     >
-                      {on && <motion.span layoutId="settings-nav" className="absolute inset-0 -z-0 rounded-xl bg-accent" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+                      {on && <motion.span layoutId="settings-nav" className="absolute inset-0 -z-0 rounded-xl bg-accent" transition={liquidSpring} />}
                       <it.icon size={18} weight={on ? "fill" : "regular"} className="relative" />
                       <span className="relative hidden truncate sm:block">{it.label}</span>
                     </button>

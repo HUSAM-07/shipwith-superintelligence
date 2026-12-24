@@ -18,6 +18,7 @@ export function TracePage() {
   return (
     <div className="flex h-full flex-1 flex-col overflow-y-auto">
       <PageHeader
+        width={1000}
         title="Trace"
         sub={run ? `${bot?.name ?? "Bot"} · ${new Date(run.startedAt).toLocaleString()}` : undefined}
         icon={bot ? <Avatar bot={bot} size={40} /> : <Activity size={21} strokeWidth={2.2} />}

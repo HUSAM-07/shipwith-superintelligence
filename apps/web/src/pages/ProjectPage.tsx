@@ -4,11 +4,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { modelLabel, type BotSummary, type Project, type ProviderId, type Task } from "@shipwith/core";
-import { ModelMark, ServiceIcon } from "../components/Brand";
+import { ServiceIcon } from "../components/Brand";
 import { DelegateBoard, hhmm, rateOf, usd } from "../components/DelegateBoard";
 import { Modal } from "../components/controls";
 import { EMOJIS } from "../components/NewProjectDialog";
-import { Field, Segmented, timeAgo } from "../components/ui";
+import { Avatar, Field, Segmented, timeAgo } from "../components/ui";
 import { api } from "../lib/api";
 import { PROVIDER_MENU, recommendedFor } from "../lib/models";
 import { actions, board, toast, useStore } from "../lib/store";
@@ -36,11 +36,11 @@ export function ProjectPage({ onNewAgent }: { onNewAgent: (projectId: string) =>
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
       <header className="shrink-0 px-5 pt-16 pb-3 sm:px-8 md:pt-8">
-        <div className="mx-auto flex max-w-[1040px] flex-wrap items-end gap-3">
-          <span className="mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-[24px] inset-ring inset-ring-border">{project.emoji}</span>
+        <div className="mx-auto flex max-w-[1040px] flex-wrap items-center gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-[24px] inset-ring inset-ring-border">{project.emoji}</span>
           <div className="min-w-[180px] flex-1">
-            <h1 className="truncate text-[28px] leading-[34px] font-semibold tracking-[-0.045em] sm:text-[34px] sm:leading-[41px]">{project.name}</h1>
-            <div className="truncate text-[15px] text-muted-foreground">{project.description || `/${project.slug}`}</div>
+            <h1 className="truncate text-display-md font-medium">{project.name}</h1>
+            <div className="truncate text-[14px] text-muted-foreground">{project.description || `/${project.slug}`}</div>
           </div>
           <Segmented value={tab} options={TABS} onChange={setTab} className="w-full sm:w-[340px]" />
         </div>
@@ -191,7 +191,7 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
                   onClick={() => board.assign(projectId, task, a.id).then(onClose)}
                   className="flex items-center gap-2 rounded-xl bg-muted py-1.5 pr-3 pl-1.5 text-[14px] inset-ring inset-ring-border transition-colors hover:bg-secondary disabled:opacity-50"
                 >
-                  <ModelMark model={a.model} emoji={a.emoji} size={24} />
+                  <Avatar bot={a} size={24} />
                   {a.name}
                 </button>
               ))}
@@ -213,7 +213,7 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
           </>
         ) : (
           <div>
-            <div className="text-[18px] font-semibold tracking-[-0.02em]">{task.title}</div>
+            <div className="text-[18px] font-medium tracking-[-0.02em]">{task.title}</div>
             {task.body && <p className="mt-1 text-[14px] whitespace-pre-wrap text-muted-foreground">{task.body}</p>}
           </div>
         )}
@@ -259,7 +259,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
   return (
     <div className="rounded-xl bg-muted px-3 py-2.5 inset-ring inset-ring-border">
       <div className="text-[12px] text-muted-foreground">{label}</div>
-      <div className="text-[18px] font-semibold tabular-nums">{value}</div>
+      <div className="text-[18px] font-medium tabular-nums">{value}</div>
       <div className="text-[12px] text-tertiary">{sub}</div>
     </div>
   );
@@ -286,7 +286,7 @@ function Agents({ project, onNewAgent }: { project: Project; onNewAgent: () => v
         {mine.length === 0 && <div className="px-5 py-8 text-center text-[15px] text-muted-foreground">No agents yet. Add one below, or move an existing one here.</div>}
         {mine.map((b) => (
           <div key={b.id} className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-0">
-            <ModelMark model={b.model} emoji={b.emoji} size={36} />
+            <Avatar bot={b} size={36} />
             <button className="min-w-0 flex-1 text-left" onClick={() => navigate(`/app/bot/${b.id}`)}>
               <span className="block truncate text-[15px] font-medium">{b.name}</span>
               <span className="block truncate text-[13px] text-muted-foreground">
@@ -315,7 +315,7 @@ function Agents({ project, onNewAgent }: { project: Project; onNewAgent: () => v
             <option value="">Move an agent here…</option>
             {others.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.emoji} {b.name}
+                {b.name}
                 {b.projectId ? ` (from ${projects.find((p) => p.id === b.projectId)?.name ?? "another project"})` : ""}
               </option>
             ))}

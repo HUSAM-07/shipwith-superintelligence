@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { actions, notes, useStore } from "../lib/store";
 import { MD, useMediaQuery } from "../lib/useMediaQuery";
 import { Avatar, timeAgo } from "./ui";
+import { liquidSpring } from "../lib/motion";
 
 type Tab = "all" | "needs_you" | "scheduled";
 const TABS: { id: Tab; label: string }[] = [
@@ -64,7 +65,7 @@ export function NotificationBell({ className, align = "start" }: { className?: s
             initial={{ scale: 0.4, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.4, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 500, damping: 30 }}
+            transition={liquidSpring}
             className="absolute -top-0.5 -right-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-brand px-1 font-mono text-[10px] leading-none font-medium text-brand-foreground ring-2 ring-background"
           >
             {unread > 99 ? "99+" : unread}
@@ -283,11 +284,11 @@ function NotificationRow({ n, onNavigate }: { n: Notification; onNavigate?: () =
           <time className="shrink-0 font-mono text-[11px] text-tertiary" dateTime={new Date(n.createdAt).toISOString()}>
             {timeAgo(n.createdAt)}
           </time>
+          {unread && <span aria-label="Unread" className="h-1.5 w-1.5 shrink-0 self-center rounded-full bg-brand" />}
         </span>
         {n.body && <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug text-muted-foreground">{n.body}</span>}
         {actionsRow}
       </span>
-      {unread && <span aria-label="Unread" className="absolute top-4 right-1.5 h-1.5 w-1.5 rounded-full bg-brand" />}
     </div>
   );
 }

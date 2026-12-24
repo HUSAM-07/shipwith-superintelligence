@@ -219,13 +219,13 @@ export function ContextMap({
   return (
     <div className={`cmap w-full ${className}`}>
       <div className="mb-2.5 flex flex-wrap items-center gap-2">
-        <span className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+        <span className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
           <ContextIcon /> Context
         </span>
         <AgentPicker agents={agents.length ? agents : [selected]} selected={selected} onSelect={onSelectAgent} />
         <span className="ml-auto flex items-center gap-2 text-[13px] tabular-nums">
           <span>
-            <Roll text={fmtK(used)} className="font-semibold text-foreground" />
+            <Roll text={fmtK(used)} className="font-medium text-foreground" />
             <span className="text-muted-foreground"> / {fmtWindow(data.window)}</span>
           </span>
           <span className="cm-pill rounded-sm px-1.5 py-px text-[12px]">
@@ -354,7 +354,7 @@ function HoverCard({
     >
       {item ? (
         <>
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
+          <div className="flex items-center gap-2 text-[13px] font-medium text-foreground">
             <span className={`cm-${item.kind} h-[10px] w-[10px] shrink-0 rounded-xs border`} />
             <span className="truncate">{item.name}</span>
           </div>
@@ -378,7 +378,7 @@ function HoverCard({
         </>
       ) : (
         <>
-          <div className="text-[13px] font-semibold text-foreground">Free</div>
+          <div className="text-[13px] font-medium text-foreground">Free</div>
           <div className="mt-0.5 text-[12px] text-muted-foreground tabular-nums">
             {fmtK(free!)} tokens · {((free! / window) * 100).toFixed(1)}% of the window
           </div>

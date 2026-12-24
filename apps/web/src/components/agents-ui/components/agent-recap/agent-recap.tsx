@@ -289,7 +289,7 @@ export const AgentRecap = forwardRef<HTMLElement, AgentRecapProps>(function Agen
             </li>
             <li>
               <IconUser size={14} />
-              <b className="aui-tnum">{totals.needs}</b> need you
+              <b className="aui-tnum">{totals.needs}</b> {totals.needs === 1 ? "needs" : "need"} you
             </li>
             <li>
               <IconAlert size={14} />

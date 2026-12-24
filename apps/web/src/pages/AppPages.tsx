@@ -1,5 +1,5 @@
 import { ArrowLeft, File, Folder, Hash, Moon, Plus, RefreshCw, Sparkles, Terminal, Trash2 } from "@/components/icons";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MemoryItem, Skill } from "@shipwith/core";
 import { ApprovalCard, Composer, type Mention } from "../components/Chat";
@@ -11,15 +11,15 @@ import { api } from "../lib/api";
 import { takeOpenRouterVerifier } from "../lib/openrouter";
 import { actions, toast, useStore, watchChat } from "../lib/store";
 
-/** iOS-style large title header. */
-export function PageHeader({ title, sub, icon, actions: right }: { title: string; sub?: string; icon: ReactNode; actions?: ReactNode }) {
+/** A page's title. `width` matches the `Page` below it, so the two line up. */
+export function PageHeader({ title, sub, icon, actions: right, width = 860 }: { title: string; sub?: string; icon: ReactNode; actions?: ReactNode; width?: number }) {
   return (
     <header className="shrink-0 px-5 pt-16 pb-2 sm:px-8 md:pt-8">
-      <div className="mx-auto flex max-w-[860px] items-end gap-3">
-        <span className="mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">{icon}</span>
+      <div className="mx-auto flex items-center gap-3" style={{ maxWidth: width }}>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">{icon}</span>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[28px] leading-[34px] font-semibold tracking-[-0.045em] sm:text-[34px] sm:leading-[41px]">{title}</h1>
-          {sub && <div className="truncate text-[15px] text-muted-foreground">{sub}</div>}
+          <h1 className="truncate text-display-md font-medium">{title}</h1>
+          {sub && <div className="truncate text-[14px] text-muted-foreground">{sub}</div>}
         </div>
         {right}
       </div>
@@ -29,8 +29,8 @@ export function PageHeader({ title, sub, icon, actions: right }: { title: string
 
 export function Page({ children, width = 860 }: { children: ReactNode; width?: number }) {
   return (
-    <div className="flex-1 overflow-y-auto">
-      <div className="mx-auto w-full px-4 pt-4 pb-12 sm:px-8" style={{ maxWidth: width }}>
+    <div className="flex-1 overflow-y-auto px-5 pt-4 pb-12 sm:px-8">
+      <div className="mx-auto w-full" style={{ maxWidth: width }}>
         {children}
       </div>
     </div>
@@ -73,10 +73,31 @@ export function GroupPage() {
     if (id) actions.loadGroup(id).catch(() => {});
     return watchChat(id);
   }, [id]);
+  // Opens at the newest message and stays there, unless you've scrolled up.
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !content.current) return;
+    stick.current = true;
+    const pin = () => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    };
+    pin();
+    const ro = new ResizeObserver(pin);
+    ro.observe(content.current);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [id, !!group]); // eslint-disable-line react-hooks/exhaustive-deps
   const members = group ? group.botIds.map((b) => bots[b]).filter(Boolean) : [];
   const mentions = useMemo<Mention[]>(() => members.map((m) => ({ name: m.handle, description: m.name, icon: <Avatar bot={m} size={18} /> })), [members.map((m) => m.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!group) return <Empty icon={<Hash size={18} />} title="Group not found" />;
   const working = members.filter((m) => m.status === "working");
+  const onScroll = () => {
+    const el = scroller.current;
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
   return (
     <div className="relative flex h-full min-w-0 flex-1 flex-col">
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-1 p-3 pl-16 md:pl-4">
@@ -105,8 +126,8 @@ export function GroupPage() {
           <Trash2 size={16} />
         </button>
       </header>
-      <div className="scroll-edge flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[760px] space-y-5 px-4 pt-20 pb-6 sm:px-6">
+      <div ref={scroller} onScroll={onScroll} className="scroll-edge flex-1 overflow-y-auto">
+        <div ref={content} className="mx-auto max-w-[760px] space-y-5 px-4 pt-28 pb-6 sm:px-6">
           {messages?.length === 0 && (
             <div className="flex flex-col items-center pt-[8vh] text-center">
               <span className="flex -space-x-3">
@@ -132,7 +153,8 @@ export function GroupPage() {
               );
             return (
               <div key={m.id} className="rise flex flex-col items-start">
-                <div className="bubble-them max-w-[min(88%,640px)] px-4 py-2.5">
+                {/* Plain, as in an agent's own chat: only your messages sit in bubbles. */}
+                <div className="max-w-[min(100%,680px)] text-[16px] leading-[1.55]">
                   <Markdown text={m.text} />
                 </div>
                 <span className="mt-1 inline-flex items-center gap-1.5 pl-1 text-[12.5px] text-muted-foreground">
@@ -200,6 +222,7 @@ export function ComputerPage() {
       <PageHeader
         title="Computer"
         sub="One always-on Linux machine, shared by every bot on your account"
+        width={960}
         icon={<Terminal size={21} strokeWidth={2.2} />}
         actions={
           <button className="btn btn-ghost h-8 w-8 p-0" onClick={() => { load(); api.computer().then(setStatus); }} aria-label="Refresh">
@@ -320,7 +343,7 @@ export function SkillsPage() {
             </div>
           </div>
         )}
-        <h2 className="section-label mb-2 pl-4">Skills · {skills?.length ?? 0}</h2>
+        <h2 className="section-label mb-2">Skills · {skills?.length ?? 0}</h2>
         <div className="space-y-2">
           {skills?.map((s) => (
             <div key={s.id} className="rounded-xl bg-card shadow-card overflow-hidden">
@@ -342,7 +365,7 @@ export function SkillsPage() {
           ))}
           {skills?.length === 0 && <div className="rounded-xl border border-dashed border-strong p-6 text-center text-sm text-muted-foreground">No skills yet. After a bot finishes a task you'll want again, ask it to "save that as a skill".</div>}
         </div>
-        <h2 className="section-label mt-8 mb-2 pl-4">Shared memory · {shared?.length ?? 0}</h2>
+        <h2 className="section-label mt-8 mb-2">Shared memory · {shared?.length ?? 0}</h2>
         <div className="space-y-1.5">
           {shared?.map((m) => (
             <div key={m.id} className="group flex items-start gap-2 rounded-2xl bg-card shadow-card px-3 py-2.5 text-[13px]">

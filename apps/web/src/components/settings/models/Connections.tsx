@@ -78,7 +78,7 @@ export function Connections({ selectedId, go }: { selectedId: string | null; go:
   return (
     <div className="@container space-y-4">
       <div className={cn(selected && "hidden @2xl:block")}>{header}</div>
-      <div className="grid gap-5 @2xl:grid-cols-[17rem_1fr]">
+      <div className="grid grid-cols-1 gap-5 @2xl:grid-cols-[17rem_1fr]">
         <ul aria-label="Connections" className={cn("space-y-1", selected && "hidden @2xl:block")}>
           {list.map((c) => (
             <ConnectionRow key={c.id} c={c} active={c.id === shown?.id} runners={runners} thisRunnerId={thisRunnerId} now={now} onOpen={() => go(`/app/settings/models/${c.id}`)} />
@@ -122,7 +122,7 @@ function ConnectionRow({ c, active, runners, thisRunnerId, now, onOpen }: { c: C
           {v.headline}
           {v.detail ? ` · ${v.detail}` : ""}
         </div>
-        <span className="mt-1 inline-block rounded-md bg-muted px-1.5 py-px text-[11px] text-muted-foreground group-hover:bg-background">{hostLabel(c, runners, thisRunnerId)}</span>
+        <span className="block truncate text-[12px] text-tertiary">{hostLabel(c, runners, thisRunnerId)}</span>
         {bars.length > 0 && (
           <div className="mt-1.5 max-w-40">
             <UsageBars bars={bars} now={now} />

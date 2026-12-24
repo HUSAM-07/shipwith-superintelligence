@@ -86,7 +86,7 @@ export function ShipTab({ project }: { project: Project }) {
               const items = tasks.filter((t) => lane.stages.includes(t.stage));
               return (
                 <section key={lane.key} className="min-w-0 rounded-2xl bg-muted/70 p-2.5 inset-ring inset-ring-border">
-                  <h3 className="flex items-center gap-1.5 px-1.5 pb-2 text-[13px] font-semibold text-foreground-2">
+                  <h3 className="flex items-center gap-1.5 px-1.5 pb-2 text-[13px] font-medium text-foreground-2">
                     <lane.icon size={14} strokeWidth={2.3} /> {lane.label}
                     <span className="ml-auto text-[12px] font-medium text-muted-foreground tabular-nums">{items.length}</span>
                   </h3>
@@ -102,7 +102,7 @@ export function ShipTab({ project }: { project: Project }) {
           </div>
           {stopped.length > 0 && (
             <div className="mt-4 space-y-2">
-              <h3 className="px-1 text-[13px] font-semibold text-foreground-2">Stopped</h3>
+              <h3 className="px-1 text-[13px] font-medium text-foreground-2">Stopped</h3>
               {stopped.map((t) => (
                 <TaskCard key={t.id} task={t} onOpen={() => open(t.id)} />
               ))}
@@ -168,7 +168,7 @@ function SetupIntro({ setup, onSetUp }: { setup: CodingSetup; onSetUp: () => voi
           <Rocket size={20} strokeWidth={2.3} />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Spec → PR → shipped</h2>
+          <h2 className="text-[17px] font-medium tracking-[-0.02em]">Spec → PR → shipped</h2>
           <p className="text-[12.5px] text-muted-foreground">Describe a change. Your coding agent writes a spec, you approve it, it opens a PR, you merge, it ships.</p>
         </div>
       </div>
@@ -423,7 +423,7 @@ function NewSpec({ project, setup, onCreated }: { project: Project; setup: Codin
 // ---------------------------------------------------------------- cards + task view
 
 function StageChip({ stage }: { stage: CodingStage }) {
-  const tone = stage === "failed" ? "text-destructive" : stage === "deployed" ? "text-success" : stage === "spec_review" || stage === "pr_review" ? "font-semibold text-foreground" : "";
+  const tone = stage === "failed" ? "text-destructive" : stage === "deployed" ? "text-success" : stage === "spec_review" || stage === "pr_review" ? "font-medium text-foreground" : "";
   return (
     <span className={`chip text-[11.5px] ${tone}`}>
       {ACTIVE.includes(stage) ? <Loader2 size={11} className="animate-spin" /> : stage === "deployed" ? <Check size={11} /> : stage === "failed" ? <AlertTriangle size={11} /> : stage === "cancelled" ? <Ban size={11} /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
@@ -460,7 +460,7 @@ function Stepper({ stage }: { stage: CodingStage }) {
       {STEPS.map((s, i) => (
         <li key={s.label} className="flex min-w-0 flex-1 items-center gap-1">
           <span className={`h-1.5 flex-1 rounded-full ${at === -1 ? "bg-secondary" : i < at || stage === "deployed" ? "bg-foreground" : i === at ? "animate-pulse bg-foreground/60" : "bg-secondary"}`} />
-          <span className={`text-[11.5px] ${i === at ? "font-semibold text-foreground" : "text-muted-foreground"}`}>{s.label}</span>
+          <span className={`text-[11.5px] ${i === at ? "font-medium text-foreground" : "text-muted-foreground"}`}>{s.label}</span>
         </li>
       ))}
     </ol>
@@ -488,7 +488,7 @@ function Activity({ events }: { events: CodingEvent[] }) {
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
-        <span className="font-semibold text-foreground-2">Agent activity</span>
+        <span className="font-medium text-foreground-2">Agent activity</span>
         {Object.entries(usage).map(([p, u]) => (
           <span key={p} className="tabular-nums">
             {PURPOSE[p] ?? p}: {Math.round((u.tokensIn + u.tokensOut) / 100) / 10}k tokens{u.costUsd != null ? ` · $${u.costUsd.toFixed(3)}` : ""}
@@ -598,7 +598,7 @@ function TaskModal({ taskId, coding, onClose }: { taskId: string | null; coding:
           {t.spec && (
             <div className="space-y-2">
               <div className="flex items-center gap-2">
-                <h3 className="text-[13px] font-semibold text-foreground-2">{t.stage === "spec_review" ? "Spec for your review" : "Approved spec"}</h3>
+                <h3 className="text-[13px] font-medium text-foreground-2">{t.stage === "spec_review" ? "Spec for your review" : "Approved spec"}</h3>
                 <button className="btn btn-ghost ml-auto h-7 text-[12px]" onClick={() => setSpecOpen(true)}>
                   {t.stage === "spec_review" ? (
                     <>

@@ -4,6 +4,7 @@
 import { motion, useReducedMotion } from "motion/react";
 import { memo, useId, type CSSProperties, type ReactNode } from "react";
 import { AVATAR_COLORS, AVATAR_FACES, AVATAR_SHAPES, avatarColor, parseAvatar, type AvatarShape, type BotAvatar } from "@shipwith/core";
+import { liquidSpring } from "../../lib/motion";
 
 /** The fill for a bot colour: a palette token, or the custom hex as is. */
 export function avatarFill(color: string | null | undefined): string {
@@ -184,7 +185,7 @@ export const CharacterAvatar = memo(function CharacterAvatar({ shape, face, colo
     <svg viewBox="-4 -4 108 108" width={size} height={size} className={className} style={style} role={title ? "img" : undefined} aria-hidden={title ? undefined : true} aria-labelledby={title ? id : undefined}>
       {title && <title id={id}>{title}</title>}
       {animate && !reduce ? (
-        <motion.g key={`${shape}`} initial={{ scale: 0.82, opacity: 0.4 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 420, damping: 24 }} style={{ transformOrigin: "50px 50px" }}>
+        <motion.g key={`${shape}`} initial={{ scale: 0.82, opacity: 0.4 }} animate={{ scale: 1, opacity: 1 }} transition={liquidSpring} style={{ transformOrigin: "50px 50px" }}>
           {body}
         </motion.g>
       ) : (

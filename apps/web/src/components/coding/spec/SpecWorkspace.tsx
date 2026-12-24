@@ -262,7 +262,7 @@ function Workspace({ task, messages, onTask, onMessages, onClose }: { task: Codi
           <X size={16} />
         </button>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-semibold">{task.title}</div>
+          <div className="truncate text-[14px] font-medium">{task.title}</div>
           <div className="truncate text-[12px] text-muted-foreground">
             Spec · <span className="font-mono">{task.branch}</span>
           </div>

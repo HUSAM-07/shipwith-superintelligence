@@ -61,7 +61,7 @@ export function ConnectionDetail({ connection: c, go }: { connection: Connection
       <div className="flex items-center gap-3">
         <ConnectionTile driverId={c.driverId} color={c.color} size={44} />
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-[17px] font-semibold tracking-[-0.02em]">{c.label}</h3>
+          <h3 className="truncate text-[17px] font-medium tracking-[-0.02em]">{c.label}</h3>
           <p className="truncate text-[12.5px] text-muted-foreground">{hostLabel(c, runners, thisRunnerId)}</p>
         </div>
       </div>

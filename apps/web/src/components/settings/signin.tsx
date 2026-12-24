@@ -65,7 +65,7 @@ export function SignInMethodsCard() {
   return (
     <section className="rounded-xl bg-card shadow-card space-y-4 p-5">
       <div>
-        <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Sign-in methods</h2>
+        <h2 className="text-[17px] font-medium tracking-[-0.02em]">Sign-in methods</h2>
         <p className="text-[12.5px] text-muted-foreground">Every method here opens this account. Connect Apple to use it with Hide My Email.</p>
       </div>
       <div className="grouped divide-y divide-border bg-muted inset-ring inset-ring-border">
@@ -108,7 +108,7 @@ export function SignInMethodsCard() {
       {offered.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {offered.map((p) => (
-            <button key={p} className={`btn h-10 ${p === "apple" ? "btn-primary" : "btn-outline"}`} disabled={!!busy} onClick={() => connect(p)}>
+            <button key={p} className="btn btn-outline h-10" disabled={!!busy} onClick={() => connect(p)}>
               {p === "apple" ? <AppleLogo size={16} className="-mt-[2px]" /> : <GoogleLogo size={15} />}
               Connect {PROVIDER_NAME[p]}
             </button>

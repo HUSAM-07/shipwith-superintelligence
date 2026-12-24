@@ -57,7 +57,7 @@ import { EmailCard } from "./EmailCard";
 import { FilePreviewModal } from "./files/FilePreview";
 import { MigrationCard, SupabaseStatusLine } from "./MigrationCard";
 import { IntegrationLogo } from "./IntegrationLogo";
-import { liquidSpring, materialize } from "../lib/motion";
+import { liquidSpring, materialize, morphSpring } from "../lib/motion";
 import { Markdown } from "./Markdown";
 import { RunReceipt, WidgetActions, WidgetView } from "./widgets";
 import { Avatar, clock, statusLabel, Thinking } from "./ui";
@@ -143,7 +143,7 @@ const WAKE: Record<string, { icon: ReactNode; label: (e: Entry) => string }> = {
 
 const SURFACE_LABEL: Record<string, string> = { telegram: "Telegram", slack: "Slack", cli: "Terminal", api: "API" };
 
-const spring = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.8 };
+const spring = morphSpring;
 
 // ---------------------------------------------------------------- pieces
 
@@ -250,7 +250,7 @@ export function ApprovalCard({ approval, compact }: { approval: Approval; compac
         pauseOnHover={false}
         allowAlways={false}
         approveLabel="Allow"
-        denyLabel="Don't Allow"
+        denyLabel="Don't allow"
         onApprove={() => decide("approve")}
         onDeny={({ reason }) => {
           // On timeout the server has already expired it; only a person's "no" is sent.
@@ -579,7 +579,7 @@ function RowView({ row }: { row: Row }) {
       return (
         <div className="group flex flex-col items-start">
           {row.kind === "send" && (
-            <span className="mb-1 inline-flex h-5 items-center gap-1 rounded-full px-2 font-mono text-[10px] font-medium tracking-[0.04em] text-foreground-2 uppercase inset-ring inset-ring-strong">
+            <span className="mb-1 inline-flex h-5 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-foreground-2 inset-ring inset-ring-strong">
               <Send size={9} strokeWidth={2.6} /> Sent to you
             </span>
           )}
@@ -783,7 +783,7 @@ export function ChatView({ bot, panelOpen, onTogglePanel, onStartGroup }: { bot:
         <div ref={content} className="mx-auto w-full max-w-[760px] space-y-5 px-4 pt-24 pb-6 sm:px-6">
           {entries && rows.length === 0 && (
             <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex flex-col items-center pt-[6vh] text-center">
-              <motion.span initial={{ scale: 0.6, rotate: -8 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 260, damping: 16 }}>
+              <motion.span initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={morphSpring}>
                 <Avatar bot={bot} size={76} />
               </motion.span>
               <h2 className="mt-5 text-[22px] leading-tight font-medium tracking-[-0.02em]">Say hello to {bot.name}</h2>
