@@ -151,11 +151,36 @@ glyph. Swapping a glyph is a one-line change, and the guard rejects any other ic
 | **shadcn/ui** (radix-nova, Radix) | Primitives: button, input, input-group, textarea, select, switch, tabs, toggle-group (under `Segmented`), dialog, sheet, dropdown-menu, popover, tooltip (icon-only buttons are named in one, not `title`), badge, card, command (the ⌘K palette), sonner, label, separator, collapsible, skeleton, trace, and the Sidebar. Generated files are adapted like everything else: `cn` from `@/lib/utils` (not the `cn` package), icons from the registry, overlays on `bg-overlay`, and the Sidebar's widths as spacing tokens (`w-sidebar`, `w-sidebar-icon`…). `shadcn/tailwind.css` supplies the `data-open`/`data-closed` variants and the `shimmer` utility | MIT |
 | **Magic UI** | iphone (with live children), marquee, number-ticker, blur-fade, terminal | MIT |
 | **AffectUI** (free components only) | email-draft-clean (the Gmail approval card), thinking-loader (the "working" pill), hover-card-clean (the sidebar's bot peek), tree-view-clean (the Files tab). The last two read `--aui-*` tokens, which `index.css` maps onto ours | MIT |
-| **agentsUI** ([components.ihusam.tech](https://components.ihusam.tech)) | approval-card (every tool approval in chat) and agent-recap (the `/app` home when something needs you), in `components/agents-ui/` with the shared `base.css`. Their `tokens.css` isn't loaded: `index.css` defines their `--aui-*` vocabulary on `.aui-root` from our tokens, since some names mean something else to the AffectUI ones. Two local props: the card's `pauseOnHover` (off: the server owns the deadline) and the recap's `undoable` (off: nothing can be undone) | MIT |
+| **agentsUI** ([components.ihusam.tech](https://components.ihusam.tech)) | In the classic style (`data-aui-style="classic"` on `<html>`), in `components/agents-ui/` with the shared `base.css`. Which ones, and when each shows, is in the table below; problems for the library's authors go in `docs/agents-ui-feedback.md`. Their `tokens.css` isn't loaded: `index.css` defines their `--aui-*` vocabulary on `.aui-root` from our tokens, since some names mean something else to the AffectUI ones. Two local props: the card's `pauseOnHover` (off: the server owns the deadline) and the recap's `undoable` (off: nothing can be undone) | MIT |
 | **Cult UI** ([cult-ui.com](https://www.cult-ui.com)) | terminal-animation (every terminal preview on the landing page, `components/marketing/CliTerminal.tsx`) and code-block (copyable commands: the landing page's install tabs, and `CommandChip` in settings, the chat's connection banner and Mac setup), in `components/ui/`. Terminals are always dark, coloured by the `--term-*` tokens in `index.css`. Local changes: `startOnView`, `autoAdvance` and `loop` on the terminal (it stops advancing once someone picks a tab), reduced motion shows each scenario finished, WAI-ARIA tabs in both, and code-block's `size="sm"` for one-line commands | MIT |
 | **Spectrum UI** | Reference for agent blocks (approval card, status tracker, agent steps) | Apache-2.0 |
 | **BoardUI** | Mostly reference: its React Aria base would duplicate shadcn. The settings modal, Marketplace, notification center and multi-agent chat follow its structure, rebuilt with our primitives (its multi-agent chat template is Pro, so nothing is copied). Its Tree View, once installed for the chat panel's Files tab, was replaced by AffectUI's tree-view-clean (above), which also dropped `react-aria-components`. The Agent Limits Card, the composer's status tab and the attachment tiles follow BoardUI Pro components' public behaviour and are our own builds; nothing is copied | MIT |
 | **Kobra** ([kobra.systems](https://kobra.systems/components)) | All 84 components, rebuilt in `components/kobra/` (one file per component, shared bits in `_shared.tsx`) and shown on /brand. The ten free ones were read for behaviour and rewritten; the paid ones are original implementations from their observed behaviour and public props, nothing copied | Free tier: Kobra's licence; Pro: not used |
+
+### When an agentsUI component shows
+
+Each one appears only when it has something true to show. No data means no component, never an empty
+or sample one.
+
+| Component | Shows when | Where | Goes away when |
+| --- | --- | --- | --- |
+| Agent Recap | something needs you, finished or failed while you were away | `/app` | nothing is left to say |
+| Approval Card | a tool call is waiting for your yes | the chat | you decide, or it expires (it stays as a receipt) |
+| Decision Card | the agent's latest `ask_user` question has no reply yet | above the composer | you reply in any way, or press Later |
+| Fallback Chain | a run had to leave a model (`run.failovers`) | the working card while it runs; the opened receipt after | the run never switched: it is not drawn |
+| Change Summary | an agent finished runs both this week and the week before | the agent panel, Overview | either week is empty |
+| Memory Panel | you open the Memory tab | the agent panel | you leave the tab |
+| Comments Panel | you have written at least one line comment on a diff | a coding task's Changes tab | the comments are sent or removed |
+| Delegate board (ours, classic look) | always: it is the page | a project's Board | |
+| Folders overview, folder detail | you open Files | `/app/files`, `/app/files/:folder` | |
+
+Looked at and left out:
+
+- **Billing Schedule**: shipwith has no billing, so every number in it would be invented.
+- **Agent Steering, Running Now, Agent Trail, Away Summary**: the working card, Queue, trace and home
+  recap already say the same thing.
+- **Agent Plan, Agent Tree**: agents don't report a plan or their sub-agents as data yet. Worth another
+  look when they do.
 
 They install through the registries in `apps/web/components.json`:
 
