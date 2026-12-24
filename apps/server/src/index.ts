@@ -36,8 +36,8 @@ function withCacheHeaders(path: string, res: Response): Response {
   return out;
 }
 
-/** Hostnames from before the rename to shipwith. */
-const LEGACY_HOSTS = new Set(["drake.ihusam.tech", "drake.morrow-invitations.workers.dev"]);
+/** Other names for the app: from before the rename to shipwith, and the Worker's own. */
+const LEGACY_HOSTS = new Set(["drake.ihusam.tech", "shipwith.morrow-invitations.workers.dev"]);
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
