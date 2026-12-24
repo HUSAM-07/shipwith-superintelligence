@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'" />
+    <title>Message an agent</title>
+    <link rel="stylesheet" href="quick.css" />
+  </head>
+  <body>
+    <form id="form">
+      <textarea id="text" aria-label="Message" placeholder="Message an agent" rows="3" maxlength="20000" autofocus></textarea>
+      <footer>
+        <select id="bot" aria-label="To"></select>
+        <span id="status" role="status"></span>
+        <button id="send">Send <kbd>↩</kbd></button>
+      </footer>
+    </form>
+    <script src="quick.js"></script>
+  </body>
+</html>

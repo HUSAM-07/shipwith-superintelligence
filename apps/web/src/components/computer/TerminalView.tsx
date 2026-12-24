@@ -155,7 +155,7 @@ export default function TerminalView({ typed, compact = false }: { typed?: strin
 
   const label = { connecting: "Connecting…", open: "Connected", reconnecting: "Reconnecting…", exited: "The shell exited", error: status.kind === "error" ? status.message : "" }[status.kind];
   return (
-    <div>
+    <div data-terminal>
       <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-[12.5px]">
         <span className={`h-2 w-2 shrink-0 rounded-full ${status.kind === "open" ? "bg-success" : status.kind === "error" ? "bg-destructive" : "bg-muted-foreground"}`} />
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{label}</span>

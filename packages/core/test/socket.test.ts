@@ -1,6 +1,6 @@
 // The socket's states against a fake WebSocket and a fake clock.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createSocket, type SocketState } from "./socket";
+import { createSocket, type SocketState } from "../src/socket";
 
 class FakeSocket {
   static OPEN = 1;

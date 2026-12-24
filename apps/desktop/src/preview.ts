@@ -70,6 +70,10 @@ export class PreviewManager {
     return id;
   }
 
+  get count(): number {
+    return this.views.size;
+  }
+
   setBounds(id: string, b: DesktopRect): void {
     this.views.get(id)?.setBounds(clampRect(b, this.win.webContents.getZoomFactor()));
   }

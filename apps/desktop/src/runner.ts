@@ -3,7 +3,7 @@
 // dies it comes back after 0.5 s, doubling to at most 10 s; once it has been online the delay
 // resets. Revoked and outdated runners stop for good until the user acts. Stopping is SIGTERM to
 // its process group (the runner and the agents it started), then SIGKILL after 5 s.
-import { RUNNER_EXIT, type DesktopRunnerStatus, type RunnerChildMessage, type RunnerFdConfig } from "@shipwith/core";
+import { RUNNER_EXIT, type DesktopRunnerStatus, type RunnerChildMessage, type RunnerFdConfig, type RunnerParentMessage } from "@shipwith/core";
 
 export const BACKOFF_MIN_MS = 500;
 export const BACKOFF_MAX_MS = 10_000;
@@ -20,6 +20,7 @@ export interface RunnerChild {
   on(event: "exit", cb: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
   /** Signals the child's whole process group. */
   kill(signal: NodeJS.Signals): void;
+  send(m: RunnerParentMessage): void;
 }
 
 export interface SupervisorOptions {
@@ -74,10 +75,19 @@ export class RunnerSupervisor {
    * Starts the runner again with the same credential once it holds no jobs, so it picks up a new
    * environment (a CLI just installed) without cutting a job short. A paused runner stays paused.
    */
-  async restartWhenIdle(pollMs = 5000, maxWaitMs = 30 * 60_000): Promise<void> {
-    const until = Date.now() + maxWaitMs;
-    while (this.current.active > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, pollMs));
+  async restartWhenIdle(pollMs = 5000): Promise<void> {
+    while (this.current.active > 0) await new Promise((r) => setTimeout(r, pollMs));
     if (this.config && !this.paused) await this.start(this.config);
+  }
+
+  /** The Mac woke up: a runner that's running checks its connection, one waiting to start again starts now. */
+  wake(): void {
+    if (this.child) return this.child.send({ type: "wake" });
+    if (!this.restartTimer) return;
+    clearTimeout(this.restartTimer);
+    this.restartTimer = null;
+    this.attempt = 0;
+    if (this.config && !this.paused) this.spawn();
   }
 
   get isPaused(): boolean {

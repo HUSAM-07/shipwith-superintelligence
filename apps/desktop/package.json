@@ -1,7 +1,7 @@
 {
   "name": "@shipwith/desktop",
   "productName": "shipwith",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "shipwith for Mac: your machine as an always-on runner, from the menu bar.",
   "private": true,
   "author": "shipwith",

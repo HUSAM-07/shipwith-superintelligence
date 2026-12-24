@@ -8,7 +8,8 @@ import { confirmAction } from "../Confirm";
 import { LoadError } from "../LoadError";
 import { useAction, useLoad } from "../../lib/async";
 import { CopyField, TerminalCard } from "../connect/cards";
-import { api, ApiError, type Me } from "../../lib/api";
+import { api, ApiError, getToken, type Me } from "../../lib/api";
+import { desktop, shareAccount } from "../../lib/desktop";
 import { actions, toast, useStore } from "../../lib/store";
 import { useTheme, type ThemePref } from "../../lib/theme";
 import { getToastCategories, setToastCategories } from "../../lib/notifyPrefs";
@@ -140,6 +141,7 @@ export function NotificationsSection() {
     const next = on ? [...new Set([...cats, c])] : cats.filter((x) => x !== c);
     setCats(next);
     setToastCategories(next);
+    shareAccount(getToken());
   };
   const saveQuiet = async (next: typeof qh) => {
     setQh(next);
@@ -150,7 +152,10 @@ export function NotificationsSection() {
   return (
     <div className="space-y-6">
       <EmailGroup />
-      <Group title="Pop-ups in this browser" footer="Everything still lands in the notification center (the bell). These only choose what also pops up while you're in the app.">
+      <Group
+        title={desktop?.account ? "Notifications on this Mac" : "Pop-ups in this browser"}
+        footer={`Everything still lands in the notification center (the bell). These only choose what ${desktop?.account ? "this Mac also tells you about, even with the window closed" : "also pops up while you're in the app"}.`}
+      >
         {(Object.keys(CATEGORY_LABEL) as NotificationCategory[]).map((c) => (
           <Row key={c} label={CATEGORY_LABEL[c][0]} hint={CATEGORY_LABEL[c][1]}>
             <Toggle checked={cats.includes(c)} onChange={(v) => toggleCat(c, v)} ariaLabel={`Pop up ${CATEGORY_LABEL[c][0]}`} />

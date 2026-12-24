@@ -1,0 +1,64 @@
+# The Mac app on a real Mac, for pull requests that change it: it builds, starts (window and runner),
+# and how fast it opens and what memory it takes, next to the version people have now
+# (apps/desktop/scripts/measure.mjs). Unsigned, and publishes nothing (release-desktop.yml does).
+name: measure-desktop
+
+on:
+  pull_request:
+    paths: ["apps/desktop/**", "apps/cli/src/runner*.ts", ".github/workflows/measure-desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: macos-15, app: release/mac-arm64 }
+          - { arch: x64, os: macos-15-intel, app: release/mac }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Build
+        run: |
+          pnpm --filter @shipwith/web build &
+          web=$!
+          pnpm --filter shipwith build && pnpm --filter @shipwith/desktop build
+          wait $web
+      - name: Package
+        working-directory: apps/desktop
+        run: pnpm exec electron-builder --mac dir --${{ matrix.arch }} --publish never -c.mac.identity=-
+      - name: It starts
+        working-directory: apps/desktop
+        run: ${{ matrix.app }}/shipwith.app/Contents/MacOS/shipwith --smoke-test
+      - name: The published app
+        run: |
+          mkdir -p "$RUNNER_TEMP/published" && cd "$RUNNER_TEMP/published"
+          zip=$(curl -fsS https://dl.shipwith.si/desktop/latest-mac.yml | grep -oE 'shipwith-[0-9.]+-${{ matrix.arch }}\.zip' | head -1)
+          curl -fsSO "https://dl.shipwith.si/desktop/$zip"
+          ditto -xk "$zip" .
+      - name: Measure
+        working-directory: apps/desktop
+        run: |
+          published=$(node scripts/measure.mjs "$RUNNER_TEMP/published/shipwith.app/Contents/MacOS/shipwith")
+          echo "published: $published"
+          change=$(node scripts/measure.mjs "$PWD/${{ matrix.app }}/shipwith.app/Contents/MacOS/shipwith")
+          echo "this change: $change"
+          PUBLISHED="$published" CHANGE="$change" node -e '
+            const [a, b] = [process.env.PUBLISHED, process.env.CHANGE].map((x) => JSON.parse(x));
+            const row = (label, k, unit) => `| ${label} | ${a[k]} ${unit} | ${b[k]} ${unit} |`;
+            console.log(["| ${{ matrix.arch }} | Published | This change |", "|---|---|---|", row("First open", "firstOpenMs", "ms"), row("Open", "openMs", "ms"), row("Memory, window open", "openMB", "MB"), row("Memory, window closed", "closedMB", "MB")].join("\n"));
+          ' | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1188,6 +1188,7 @@ export function Composer({
               </div>
             )}
             <textarea
+              data-composer // its text is a draft, kept (lib/letGo.ts)
               onScroll={(e) => mirror.current && (mirror.current.scrollTop = e.currentTarget.scrollTop)}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
               onPaste={

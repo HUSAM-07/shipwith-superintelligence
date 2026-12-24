@@ -8,7 +8,7 @@ import { RecapHome, useRecap } from "../components/RecapHome";
 import { CommandPalette, NewBotDialog, NewGroupDialog } from "../components/Dialogs";
 import { DesktopRunnerPrompt } from "../components/DesktopRunnerPrompt";
 import { MachineSetupSheet, useMachineSetupOpen } from "../components/MachineSetup";
-import { desktop, SIGN_IN } from "../lib/desktop";
+import { desktop, shareAccount, SIGN_IN } from "../lib/desktop";
 import { Sidebar } from "../components/Sidebar";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -163,6 +163,7 @@ export function AppShell() {
         .boot()
         .then(() => {
           booted = true;
+          shareAccount(getToken());
           setReady(true);
         })
         .catch((err) => (err instanceof ApiError && (err.status === 401 || err.status === 403) ? onUnauthorized() : setUnreachable(true)));
@@ -178,6 +179,9 @@ export function AppShell() {
       window.removeEventListener("online", start);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A notification or the menu bar asked for a page (the Mac app).
+  useEffect(() => desktop?.account?.onOpen((path) => navigate(path)), [navigate]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -5,7 +5,7 @@ import type { Approval, Attachment, BotSummary, Group, MemoryItem, ModelSelectio
 import { getToastCategories } from "./notifyPrefs";
 import { api, ApiError, MESSAGE_PAGE, type Board, type Entry, type Me, type PendingNote, type ProjectInput, type SupabaseStatus } from "./api";
 import { claimSession } from "./session";
-import { createSocket, type SocketState } from "./socket";
+import { createSocket, type SocketState } from "@shipwith/core/socket";
 import { restoreUnsent, saveOutbox, type Outbox, type OutboxItem } from "./unsent";
 
 export interface Activity {
