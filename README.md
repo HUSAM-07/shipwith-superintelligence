@@ -138,7 +138,7 @@ Production deploys normally run from GitHub Actions on every green push to main
 (`.github/workflows/deploy.yml`). When Actions can't run, do the same from your machine:
 
 ```bash
-pnpm ci:local              # ci.yml's jobs, one log each; `--skip e2e` or name jobs to run fewer
+pnpm ci:local              # the checks ci.yml runs (it calls this script), one log each; `--skip e2e` or name jobs to run fewer
 pnpm release --dry-run     # main = origin/main, checks passed, migrations only add, build: changes nothing
 pnpm release               # then applies migrations, deploys tagged with the commit, checks /api/health
 ```

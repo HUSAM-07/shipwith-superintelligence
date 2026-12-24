@@ -9,6 +9,10 @@
 #   APPLE_API_KEY     contents of the App Store Connect AuthKey_<id>.p8
 #   APPLE_API_KEY_ID  the key's id;  APPLE_API_ISSUER  the issuer id
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET   upload to dl.shipwith.si
+#
+# Cost: macOS runners bill 10 Actions minutes per minute, so one release (both arches, notarization
+# waits included) is roughly 250-300 of the free plan's 2,000 a month. Tag releases deliberately, and
+# fix a failing build locally (`pnpm --filter @shipwith/desktop dist`) rather than by re-running here.
 name: release-desktop
 
 on:
@@ -48,8 +52,7 @@ jobs:
         run: |
           want="desktop-v$(node -p "require('./apps/desktop/package.json').version")"
           [ "$GITHUB_REF_NAME" = "$want" ] || { echo "Tag $GITHUB_REF_NAME doesn't match $want"; exit 1; }
-      - run: pnpm --filter @shipwith/desktop test
-      - run: pnpm --filter @shipwith/desktop typecheck
+      # The Mac app's tests and types already ran in ci on Linux, where a minute costs a tenth.
       - run: pnpm --filter shipwith build
       - run: pnpm --filter @shipwith/desktop build
 

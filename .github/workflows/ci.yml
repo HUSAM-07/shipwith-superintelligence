@@ -1,14 +1,31 @@
-# Checks every pull request and push to main, one job per layer (docs/plans/next-phase/06-testing.md
-# §8): types, core (unit, contract, replay), the server in the Workers runtime, the web app (unit in
-# Node, components in Chromium), the web build with its design guard, a packed CLI that installs and
-# runs, the Mac app's unit tests and bundle, and the end-to-end suites against `wrangler dev` and
-# the fake vendor APIs.
+# Checks every pull request and push to main (docs/plans/next-phase/06-testing.md §8): types, core
+# (unit, contract, replay), the server in the Workers runtime, the web app (unit in Node, components
+# in Chromium), the web build with its design guard, a packed CLI that installs and runs, the Mac
+# app's unit tests and bundle, and the end-to-end suites against `wrangler dev` and the fake vendor
+# APIs.
+#
+# One job running scripts/ci-local.sh, the same script as on a laptop (`pnpm ci:local`), so the two
+# can't drift. One job, not one per layer, to stay inside the free plan's Actions minutes: each job
+# pays for its own checkout and `pnpm install` and is billed rounded up to a whole minute.
+# Changes only to docs, film, design or task notes don't run it.
 name: ci
 
 on:
   pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "film/**"
+      - "design/**"
+      - "tasks/**"
   push:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "film/**"
+      - "design/**"
+      - "tasks/**"
 
 permissions:
   contents: read
@@ -18,98 +35,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  typecheck:
+  checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm typecheck
-
-  core:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm --filter @shipwith/core test
-
-  server:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm --filter @shipwith/server test
-
-  web:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - name: Install Chromium for the browser tests
-        working-directory: apps/web
-        run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm --filter @shipwith/web test
-
-  web-build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm --filter @shipwith/web build
-
-  cli:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - name: Pack the CLI and run it from the tarball
-        working-directory: apps/cli
-        run: |
-          pnpm pack
-          mkdir -p "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
-          npm init -y >/dev/null
-          npm install "$GITHUB_WORKSPACE/apps/cli/"shipwith-*.tgz
-          npx shipwith --version
-          npx shipwith --help >/dev/null
-
-  # The Mac app on Linux: its unit tests (shell env, runner supervisor, origin rules) and the
-  # main/preload bundle with the CLI's runner.mjs. Packaging and the smoke test need macOS
-  # (release-desktop.yml).
-  desktop:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm --filter @shipwith/desktop test
-      - run: pnpm --filter shipwith build
-      - run: pnpm --filter @shipwith/desktop build
-
-  # The deploy's migration guard (scripts/check-migrations.mjs): its tests, and a warning on a PR
-  # that adds a migration the deploy would refuse, while there's still time to apply it by hand.
-  migrations:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read
@@ -117,8 +45,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: node --test scripts/check-migrations.test.mjs
+      - uses: ./.github/actions/setup
+      # typecheck core server web web-build cli desktop migrations e2e: see the script's header.
+      - run: scripts/ci-local.sh
+      # The deploy's migration guard on a PR that adds a migration it would refuse, while there's
+      # still time to apply it by hand. (ci-local.sh can't see the PR's files in a shallow clone.)
       - name: Warn about migrations that change existing data
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -129,21 +62,3 @@ jobs:
           if ! node scripts/check-migrations.mjs $added; then
             echo "::warning::This PR adds a migration that changes existing data. The deploy stops at it: apply it by hand before merging (cd apps/server && npx wrangler d1 migrations apply DB --remote --env=\"\")."
           fi
-
-  e2e:
-    needs: [core, server]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - name: Build the CLI (the coding and subscription suites run its runner)
-        run: pnpm --filter shipwith build
-      # Throwaway keys, a fresh local D1, the fake vendor APIs and `wrangler dev --env dev`.
-      # Supabase stays local-only (it needs Postgres).
-      - name: End-to-end suites
-        run: pnpm e2e:ci
-        env:
-          E2E_SUITES: providers,coding,subscription,social,pipeline-v2

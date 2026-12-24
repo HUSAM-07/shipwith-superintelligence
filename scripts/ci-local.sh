@@ -6,6 +6,8 @@
 # When every job passes on a clean checkout, it stamps the commit (node_modules/.cache/ci-local/<sha>),
 # and scripts/release.sh deploys that commit without running them again.
 #
+# .github/workflows/ci.yml runs this same script, so the two can't drift.
+#
 # Usage: scripts/ci-local.sh                 # every job
 #        scripts/ci-local.sh server web      # only these
 #        scripts/ci-local.sh --skip e2e      # all but these (comma-separated)
@@ -22,8 +24,11 @@ job_typecheck() { "${PNPM[@]}" typecheck; }
 job_core() { "${PNPM[@]}" --filter @shipwith/core test; }
 job_server() { "${PNPM[@]}" --filter @shipwith/server test; }
 job_web() {
-  # The component tests run in Chromium; this is a no-op once it's installed.
-  (cd apps/web && "${PNPM[@]}" exec playwright install chromium) && "${PNPM[@]}" --filter @shipwith/web test
+  # The component tests run in Chromium; this is a no-op once it's installed. A fresh Linux CI
+  # runner also needs its system libraries.
+  local deps=()
+  [ -n "${CI:-}" ] && deps=(--with-deps)
+  (cd apps/web && "${PNPM[@]}" exec playwright install ${deps[@]+"${deps[@]}"} chromium) && "${PNPM[@]}" --filter @shipwith/web test
 }
 job_web_build() { "${PNPM[@]}" --filter @shipwith/web build; }
 job_cli() {
@@ -53,7 +58,7 @@ job_e2e() {
   "${PNPM[@]}" --filter shipwith build && E2E_SUITES=providers,coding,subscription,social,pipeline-v2 node scripts/e2e-ci.mjs
 }
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 known() { local j; for j in "${ALL[@]}"; do [ "$j" = "$1" ] && return 0; done; echo "Unknown job: $1" >&2; usage; }
 
 jobs=()
@@ -84,7 +89,8 @@ for j in "${selected[@]}"; do
     echo "ok    $((SECONDS - start))s"
   else
     echo "FAIL  $((SECONDS - start))s"
-    tail -30 "$LOGS/$j.log" | sed 's/^/      | /'
+    # The whole log in CI (it's gone with the runner); the tail on a laptop, where it's kept.
+    if [ -n "${CI:-}" ]; then sed 's/^/      | /' "$LOGS/$j.log"; else tail -30 "$LOGS/$j.log" | sed 's/^/      | /'; fi
     failed+=("$j")
   fi
 done
