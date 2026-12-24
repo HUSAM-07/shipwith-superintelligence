@@ -43,6 +43,6 @@ if (args.includes("--check")) process.exit(0);
 const out = { ...catalog, updatedAt: new Date().toISOString() };
 const file = join(mkdtempSync(join(tmpdir(), "shipwith-catalog-")), "v1.json");
 writeFileSync(file, JSON.stringify(out));
-const bucket = dev ? "drake-files-dev" : "drake-files";
+const bucket = dev ? "shipwith-files-dev" : "shipwith-files";
 execFileSync("npx", ["wrangler", "r2", "object", "put", `${bucket}/catalog/v1.json`, "--file", file, "--content-type", "application/json", "--remote", ...(dev ? ["--env", "dev"] : [])], { cwd: new URL("../apps/server/", import.meta.url), stdio: "inherit" });
 console.log(`Published to ${bucket}/catalog/v1.json (updatedAt ${out.updatedAt}).`);

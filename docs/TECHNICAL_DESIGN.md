@@ -2,8 +2,8 @@
 
 shipwith is an always-on, proactive agent system (formerly *Drake*). It runs at
 app.shipwith.si; the old drake.ihusam.tech still serves the API, webhooks and file links
-and redirects page loads. Cloudflare resource names (Worker, D1, R2, Workflow) and the
-Temporal queue keep their original `drake` names so no data had to move. It follows the reference architecture in
+and redirects page loads. The container application (`drake-computer`), which
+Cloudflare can't rename, and the Temporal queue keep their original `drake` names. It follows the reference architecture in
 [`ARCHITECTURE.md`](./ARCHITECTURE.md), with three platform choices:
 
 | Concern            | Choice                                                                          |

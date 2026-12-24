@@ -18,10 +18,8 @@ on **Cloudflare Workflows** or **Temporal**.
   the lecture, with sources and how confident each claim is
 - [`docs/TECHNICAL_DESIGN.md`](docs/TECHNICAL_DESIGN.md): the technical design this code
   follows
-- [`docs/DESIGN.md`](docs/DESIGN.md): the design system. The marketing site uses the
-  Vercel Ship language (Geist Sans/Mono/Pixel, a hairline grid). The app is Apple-style
-  monochrome Liquid Glass: white accent, black canvas, 50% opaque glass, and sourced
-  glass motion (illumination, elasticity, morphing, materialize)
+- [`docs/DESIGN.md`](docs/DESIGN.md): the design system: colour, type, icons, components,
+  layout, motion and voice
 
 ## What's in the box
 
@@ -30,7 +28,7 @@ on **Cloudflare Workflows** or **Temporal**.
 | `packages/core` | Runtime-agnostic harness: durable run plan, router and cost-ladder gate, Auto Review, context engineering (cache-stable prompts, compaction, layered memory), tools and tool search, sub-agents, cron, OpenRouter client |
 | `apps/server` | **Central app server**, a Cloudflare Worker: Hono API, `BotAgent` DO (one per bot), `AccountHub` DO (realtime and groups), `Computer` DO (one container per account), `AgentRunWorkflow`, D1, R2, and the Telegram and Slack connectors |
 | `apps/temporal` | Temporal engine: worker, HTTP bridge and Dockerfile, plus a Cloudflare Containers host (`apps/temporal/cloudflare`) |
-| `apps/web` | React 19 + Vite + Tailwind 4 + React Aria + Motion: a Vercel Ship-style landing page and the Grok Bot-style app in monochrome Liquid Glass |
+| `apps/web` | React 19 + Vite + Tailwind 4 + React Aria + Motion: the landing page and the app, in the design system above |
 | `apps/cli` | `shipwith` on npm: Ink TUI and scriptable commands |
 
 ## How a turn works
@@ -120,8 +118,8 @@ worker and the bridge in a Cloudflare Container. For production durability, poin
 
 ```bash
 cd apps/server
-npx wrangler d1 create drake                  # put the id in wrangler.jsonc (resource names kept from the Drake days)
-npx wrangler r2 bucket create drake-files
+npx wrangler d1 create shipwith               # put the id in wrangler.jsonc
+npx wrangler r2 bucket create shipwith-files
 npx wrangler secret put OPENROUTER_API_KEY
 npx wrangler secret put INTERNAL_SECRET
 npx wrangler secret put ENCRYPTION_KEY
