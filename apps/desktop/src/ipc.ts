@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { isSetupRecipeId, type DesktopRect, type SetupRecipeId } from "@shipwith/core";
+import { isSetupRecipeId, type DesktopAccount, type DesktopRect, type SetupRecipeId } from "@shipwith/core";
 import { CH } from "./channels";
 import { APP_ORIGIN } from "./config";
 import { isAllowedTerminalCommand, isExternalUrl, isTrustedSender } from "./origin";
@@ -24,6 +24,7 @@ export interface IpcDeps {
     unpair(): Promise<void>;
     pause(on: boolean): Promise<void>;
   };
+  setAccount(a: DesktopAccount | null): void;
   setup: {
     state(): unknown;
     /** Confirms natively, then queues. False: the person said no. */
@@ -31,6 +32,8 @@ export interface IpcDeps {
     cancel(id: SetupRecipeId): void;
   };
 }
+
+const CATEGORIES = ["needs_you", "updates", "scheduled"] as const;
 
 class Untrusted extends Error {}
 
@@ -92,6 +95,12 @@ export function registerIpc(d: IpcDeps): void {
   handle(CH.updatesCheck, () => d.updater.check());
   handle(CH.updatesDownload, () => d.updater.download());
   handle(CH.updatesInstall, () => d.updater.install());
+
+  on(CH.accountSet, (a: unknown) => {
+    if (a === null) return d.setAccount(null);
+    const { token, alerts } = (a ?? {}) as { token?: unknown; alerts?: unknown };
+    d.setAccount({ token: str(token, 1000), alerts: CATEGORIES.filter((c) => Array.isArray(alerts) && alerts.includes(c)) });
+  });
 
   handle(CH.pickFolder, async () => {
     const win = d.win();

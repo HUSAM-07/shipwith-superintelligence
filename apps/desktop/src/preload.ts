@@ -45,6 +45,10 @@ const bridge: ShipwithDesktop = {
     install: () => ipcRenderer.invoke(CH.updatesInstall),
     onState: (cb) => listen(CH.updatesOnState, cb),
   },
+  account: {
+    set: (a) => ipcRenderer.send(CH.accountSet, a),
+    onOpen: (cb) => listen(CH.accountOnOpen, cb),
+  },
   pickFolder: () => ipcRenderer.invoke(CH.pickFolder),
   openExternal: (url) => ipcRenderer.invoke(CH.openExternal, url),
   setBadge: (n) => ipcRenderer.send(CH.setBadge, n),

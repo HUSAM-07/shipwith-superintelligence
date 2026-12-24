@@ -6,6 +6,9 @@
 // It reloads what may have been missed only once the socket is open ("syncing"), and holds the
 // events that arrive meanwhile until that snapshot is in, so none is lost or overwritten by it.
 // Every attempt has a number: whatever a replaced attempt still answers is ignored.
+//
+// For the web app and the Mac app (`@shipwith/core/socket`): it uses the browser's WebSocket, which
+// the server's types don't have, so index.ts leaves it out.
 
 export type SocketState = "idle" | "ticketing" | "opening" | "syncing" | "live" | "waiting";
 

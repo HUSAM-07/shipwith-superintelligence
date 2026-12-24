@@ -474,5 +474,5 @@ Hidden models and favorites are per browser.
 - [x] Let a closed window go after 5 minutes (the page is asked first), start in the menu bar at login.
 - [x] Runner: start on the shell's last answer, check the connection on waking, no idle sleep mid-job.
 - [x] `measure-desktop.yml`: open time and memory on a real Mac, next to the published version.
-- [ ] Native notifications, approvals in the menu bar, a shortcut to message an agent from anywhere.
+- [x] Native notifications, approvals in the menu bar, a shortcut to message an agent from anywhere.
 - [ ] Release it as a new `desktop-v` version, on the user's yes.

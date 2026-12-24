@@ -1,6 +1,6 @@
 // How fast the app opens and how much memory it takes, with its window open and after it's closed:
 //
-//   node scripts/measure.mjs <app binary> [args…]      (a packaged app, or electron with this folder)
+//   node scripts/measure.mjs <app binary>      (…/shipwith.app/Contents/MacOS/shipwith)
 //
 // Works on any version, since it looks from outside (Chromium's debugging port and the system's own
 // memory counts), so two builds can be compared. Prints one JSON line. Both open the web app built in
@@ -13,8 +13,8 @@ import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const [bin, ...args] = process.argv.slice(2);
-if (!bin) throw new Error("usage: measure.mjs <app binary> [args…]");
+const [bin] = process.argv.slice(2);
+if (!bin) throw new Error("usage: measure.mjs <app binary>");
 const RUNS = Number(process.env.RUNS ?? 2);
 const PORT = 9333;
 
@@ -45,14 +45,13 @@ function memory(root) {
   let kb = 0;
   for (const pid of tree(root)) {
     try {
-      if (process.platform === "darwin") {
-        const m = execFileSync("footprint", ["-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).match(/Footprint: ([\d.]+) (KB|MB|GB)/);
-        kb += Number(m[1]) * { KB: 1, MB: 1024, GB: 1024 ** 2 }[m[2]];
-      } else kb += Number(readFileSync(`/proc/${pid}/smaps_rollup`, "utf8").match(/^Pss:\s+(\d+)/m)[1]);
+      const m = execFileSync("footprint", ["-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).match(/Footprint: ([\d.]+) (KB|MB|GB)/);
+      kb += Number(m[1]) * { KB: 1, MB: 1024, GB: 1024 ** 2 }[m[2]];
     } catch {
       // gone, or a helper such as ps itself
     }
   }
+  if (!kb) throw new Error("couldn't read the app's memory");
   return Math.round(kb / 1024);
 }
 
@@ -71,6 +70,15 @@ async function evaluate(page, expression) {
   return value;
 }
 
+/**
+ * Presses the window's red button. A page's own window.close() isn't the same: Chromium ends it
+ * without asking the app. Needs a Mac that lets this script use System Events (Actions runners do).
+ */
+function pressClose(pid) {
+  const window = `first window of (first process whose unix id is ${pid})`;
+  execFileSync("osascript", ["-e", `tell application "System Events" to click (first button of (${window}) whose subrole is "AXCloseButton")`]);
+}
+
 /** Polls until `f` returns something, or gives up. */
 async function until(f, ms) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
@@ -82,7 +90,7 @@ async function until(f, ms) {
 
 async function run(profile) {
   const began = Date.now();
-  const app = spawn(bin, [...args, `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`], { stdio: "ignore", env: { ...process.env, SHIPWITH_APP_URL: APP, SHIPWITH_API_URL: APP, SHIPWITH_RELEASE_AFTER_MS: "3000" } });
+  const app = spawn(bin, [`--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`], { stdio: "ignore", env: { ...process.env, SHIPWITH_APP_URL: APP, SHIPWITH_API_URL: APP, SHIPWITH_RELEASE_AFTER_MS: "3000" } });
   const exited = new Promise((r) => app.once("exit", r));
   try {
     const painted = await until(async () => {
@@ -92,8 +100,7 @@ async function run(profile) {
     if (!painted) throw new Error("the window never painted");
     await sleep(5000);
     const open = memory(app.pid);
-    // The page closing itself is the red button: the app sees the same close event.
-    void evaluate((await pages())[0], "window.close()").catch(() => {});
+    pressClose(app.pid);
     // Chromium keeps a page's process a while after the page has gone, so wait for it to end. A
     // version that only hides the window keeps it for good.
     await until(async () => !hasRenderer(app.pid), 30_000);

@@ -2,6 +2,7 @@
 // as someone else reloads the page, so nothing of the old account (the store, open requests, the
 // socket, any view's own state) outlives it. What the browser keeps of the account goes too.
 import { getToken, setToken, TOKEN_KEY } from "./api";
+import { shareAccount } from "./desktop";
 
 /** Kept by the browser but about the account: messages not sent yet, its terminal, its previews. */
 export const UNSENT_KEY = "shipwith.unsent";
@@ -26,6 +27,7 @@ export function clearAccountStorage(): void {
 
 export function endSession(signIn: string): void {
   setToken(null);
+  shareAccount(null);
   current = null;
   clearAccountStorage();
   page.go(signIn);

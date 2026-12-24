@@ -16,7 +16,10 @@ src/pairing.ts     runner credential in userData, encrypted with safeStorage (Ke
 src/shell-env.ts   login-shell PATH and friends between markers, launchctl fallback
 src/env-cache.ts   what the shell said last time, so the runner starts without waiting for it
 src/preview.ts     localhost previews in WebContentsViews on a persist:preview session
-src/tray.ts        menu bar item: status, pause, updates, launch at login, quit
+src/account.ts     the signed-in person's own connection: approvals, notifications, who can be messaged
+src/notify.ts      macOS notifications; an approval shown in full can be answered there
+src/quick.ts       the quick message box (Control+Option+Space), a local page in assets/quick
+src/tray.ts        menu bar item: status, approvals, pause, updates, launch at login, quit
 src/updates.ts     electron-updater against dl.shipwith.si/desktop (generic provider)
 ```
 
@@ -51,6 +54,17 @@ app. `SHIPWITH_APP_URL` and `SHIPWITH_API_URL` point it elsewhere;
 ```bash
 pnpm --filter @shipwith/desktop test
 ```
+
+## Without the window
+
+The web app hands its sign-in to the app (`shipwithDesktop.account.set`), which keeps it encrypted
+with a Keychain key, like the runner's secret, and holds its own connection. So these work from login on, with no
+window: notifications for the categories chosen in Settings, approvals in the menu bar (with a count
+beside the icon), and Control+Option+Space to message an agent from any app. Signing out, or the
+server refusing the token, ends all three.
+
+**Allow** is only offered in a menu or notification when everything the agent asked for fits there
+(`src/approvals.ts`). Otherwise it says to review it in shipwith.
 
 ## Light when it isn't in use
 

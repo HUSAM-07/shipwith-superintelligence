@@ -6,14 +6,17 @@ import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
-import { confirmLines, SetupEngine, setupRecipe, type DesktopRunnerStatus, type RunnerFdConfig, type SetupRecipeId, type SetupState } from "@shipwith/core";
+import { confirmLines, SetupEngine, setupRecipe, type Approval, type DesktopAccount, type DesktopRunnerStatus, type RunnerFdConfig, type SetupRecipeId, type SetupState } from "@shipwith/core";
+import { Account } from "./account";
 import { CH } from "./channels";
 import { API_URL, APP_URL, isDev, SCHEME, SMOKE_TEST } from "./config";
 import { loadEnvCache, sameVars, saveEnvCache, shellVars } from "./env-cache";
 import { openInTerminal, registerIpc } from "./ipc";
-import { deepLinkTarget } from "./origin";
-import { forgetRunner, loadPrefs, loadRunner, savePrefs, saveRunner } from "./pairing";
+import { Notifier } from "./notify";
+import { appPath, deepLinkTarget } from "./origin";
+import { forgetRunner, loadAccount, loadPrefs, loadRunner, saveAccount, savePrefs, saveRunner } from "./pairing";
 import { PreviewManager } from "./preview";
+import { QuickMessage } from "./quick";
 import { type RunnerChild, RunnerSupervisor } from "./runner";
 import { debouncedSave, loadSetupState, macSetupHost } from "./setup";
 import { hydrateEnv } from "./shell-env";
@@ -84,6 +87,16 @@ function openLink(link: string) {
   const open = win && !win.isDestroyed();
   showWindow(target);
   if (open) void win?.loadURL(target);
+}
+
+/** A page in the app, from a notification or the menu bar. A page that's open goes there itself, so nothing on it is lost. */
+function openPath(link: string) {
+  const path = appPath(link, APP_URL) ?? "/app";
+  const wc = win && !win.isDestroyed() ? win.webContents : null;
+  showWindow(`${APP_URL}${path}`);
+  if (!wc) return;
+  if (!wc.isLoading() && appPath(wc.getURL(), APP_URL)) wc.send(CH.accountOnOpen, path);
+  else void wc.loadURL(`${APP_URL}${path}`);
 }
 
 /** `page`: what a new window opens; one that's already there keeps its page. */
@@ -180,6 +193,60 @@ const runnerApi = {
     await supervisor.pause(on);
   },
 };
+
+// ------------------------------------------------------------------ the signed-in account
+
+const account = new Account({
+  apiUrl: API_URL,
+  onChange: showAccount,
+  onNotify: (n) => {
+    // Looking at the app already: the page says it.
+    if (!win?.isFocused()) notifier.show(n);
+  },
+  onMissed: (count) => notifier.say("missed", "While you were away", `${count} things came in from your agents.`),
+  onRead: (which) => notifier.clear(which),
+  onRefused: () => {
+    saveAccount(API_URL, null);
+    signedInChanged();
+  },
+});
+
+const notifier = new Notifier({ approval: (id) => account.approval(id), decide, open: openPath });
+let quick: QuickMessage | null = null;
+
+function decide(a: Approval, answer: "approve" | "reject") {
+  account.decide(a, answer).then(
+    (done) => {
+      if (done.status !== (answer === "approve" ? "approved" : "rejected")) notifier.say(a.id, `Already ${done.status}`, `${account.name(a.botId)}: ${a.tool.replace(/_/g, " ")}`, `/app/bot/${a.botId}`);
+    },
+    (err: Error) => notifier.say(a.id, "Your answer didn't go through", err.message, `/app/bot/${a.botId}`),
+  );
+}
+
+function setAccount(a: DesktopAccount | null) {
+  const was = account.signedIn;
+  try {
+    saveAccount(API_URL, a);
+  } catch (err) {
+    log(`couldn't keep the sign-in: ${(err as Error).message}`);
+  }
+  account.set(a);
+  if (was !== !!a) signedInChanged();
+}
+
+function signedInChanged() {
+  if (!account.signedIn) {
+    quick?.forget();
+    notifier.clear("all");
+  }
+  const wanted = account.signedIn && loadPrefs().shortcut !== false;
+  if (quick && !quick.shortcut(wanted)) log("the quick message shortcut belongs to another app");
+  showAccount();
+}
+
+function showAccount() {
+  menuBar?.setAccount(account.signedIn ? { approvals: account.approvals.map((approval) => ({ approval, from: account.name(approval.botId) })), shortcut: loadPrefs().shortcut !== false } : null);
+}
 
 // ------------------------------------------------------------------ setting this Mac up
 
@@ -305,8 +372,12 @@ async function boot() {
   // The login shell can take seconds (a slow rc file): read it while the window loads.
   envReady = readEnvAtLaunch();
   // The socket rarely survives a sleep, and a Mac being unlocked is one about to be used.
-  powerMonitor.on("resume", () => supervisor.wake());
-  powerMonitor.on("unlock-screen", () => supervisor.wake());
+  const wake = () => {
+    supervisor.wake();
+    account.wake();
+  };
+  powerMonitor.on("resume", wake);
+  powerMonitor.on("unlock-screen", wake);
 
   Menu.setApplicationMenu(appMenu());
   // Opened by macOS at login: only the menu bar and the runner, no window (and none of its memory) until it's wanted.
@@ -329,6 +400,7 @@ async function boot() {
     updater,
     runner: runnerApi,
     setup: setupApi,
+    setAccount,
   });
   menuBar = new MenuBar({
     open: () => showWindow(),
@@ -336,10 +408,21 @@ async function boot() {
     checkUpdates: () => void updater?.check(),
     installUpdate: () => void updater?.install(),
     quit: () => app.quit(),
+    decide,
+    openPath,
+    quickMessage: () => quick?.open(),
+    setShortcut: (on) => {
+      savePrefs({ shortcut: on });
+      signedInChanged();
+    },
   });
+  quick = new QuickMessage(account);
   updater.schedule();
 
   if (SMOKE_TEST) return smokeTest();
+
+  account.set(loadAccount(API_URL));
+  signedInChanged();
 
   if (pendingLink) openLink(pendingLink);
   const saved = loadRunner(API_URL);

@@ -4,6 +4,7 @@
 import { app, safeStorage } from "electron";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { DesktopAccount } from "@shipwith/core";
 
 export interface StoredRunner {
   apiUrl: string;
@@ -43,7 +44,29 @@ export function forgetRunner(): void {
   rmSync(runnerPath(), { force: true });
 }
 
+const accountPath = () => join(app.getPath("userData"), "account.json");
+
+/** Who was signed in, for the menu bar before any window has opened. Encrypted like the runner's secret. */
+export function loadAccount(apiUrl: string): DesktopAccount | null {
+  const a = readJson<{ apiUrl: string; account: string }>(accountPath());
+  if (a?.apiUrl !== apiUrl || !a.account || !safeStorage.isEncryptionAvailable()) return null;
+  try {
+    return JSON.parse(safeStorage.decryptString(Buffer.from(a.account, "base64"))) as DesktopAccount;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAccount(apiUrl: string, a: DesktopAccount | null): void {
+  if (!a) return rmSync(accountPath(), { force: true });
+  // Without the Keychain nothing is kept: the web app hands it over again when its window opens.
+  if (!safeStorage.isEncryptionAvailable()) return;
+  writeFileSync(accountPath(), JSON.stringify({ apiUrl, account: safeStorage.encryptString(JSON.stringify(a)).toString("base64") }), { mode: 0o600 });
+}
+
 export interface Prefs {
+  /** Off: the quick message shortcut isn't taken from other apps. */
+  shortcut?: boolean;
   /** The runner was paused from the menu bar; stays paused across launches. */
   paused?: boolean;
   /** quitAndInstall was called for this version; if we start on another one, the install failed. */

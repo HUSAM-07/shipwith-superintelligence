@@ -4,10 +4,10 @@
 /** Sign-in pages the web app sends the window to; they come straight back to the app's origin. */
 const SIGN_IN_ORIGINS = new Set(["https://accounts.google.com", "https://appleid.apple.com"]);
 
-function parse(url: string | undefined | null): URL | null {
+function parse(url: string | undefined | null, base?: string): URL | null {
   if (!url) return null;
   try {
-    return new URL(url);
+    return new URL(url, base);
   } catch {
     return null;
   }
@@ -46,6 +46,12 @@ export function deepLinkTarget(link: string, scheme: string, appUrl: string): st
   if (!u || u.protocol !== `${scheme}:` || u.hostname !== "app") return null;
   const target = new URL(`/app${u.pathname === "/" ? "" : u.pathname}${u.search}${u.hash}`, appUrl);
   return target.origin === new URL(appUrl).origin ? target.toString() : null;
+}
+
+/** An in-app path from the server (a notification's link) as a path in the app, or null if it leads anywhere else. */
+export function appPath(link: string, appUrl: string): string | null {
+  const u = parse(link, appUrl);
+  return u && u.origin === new URL(appUrl).origin && /^\/app(\/|$)/.test(u.pathname) ? `${u.pathname}${u.search}${u.hash}` : null;
 }
 
 /**

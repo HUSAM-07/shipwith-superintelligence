@@ -1,6 +1,7 @@
 // The Mac app (apps/desktop) puts `window.shipwithDesktop` on this page; in a browser it's absent.
 // Everything here is a no-op there.
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { getToastCategories } from "./notifyPrefs";
 import type { DesktopPreviewEvent, DesktopRect, ShipwithDesktop } from "@shipwith/core";
 
 declare global {
@@ -78,6 +79,11 @@ export function initDesktop(): void {
   document.body.prepend(strip);
   // Until it loads the app keeps the window, which is the safe answer.
   void import("./letGo");
+}
+
+/** Tells the Mac app who is signed in and what to notify about, so it can without its window (null: signed out). */
+export function shareAccount(token: string | null): void {
+  desktop?.account?.set(token ? { token, alerts: getToastCategories() } : null);
 }
 
 const DECLINED_KEY = "shipwith.desktop.runnerDeclined";
