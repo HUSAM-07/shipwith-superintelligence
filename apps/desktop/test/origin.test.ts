@@ -38,7 +38,7 @@ describe("canNavigate", () => {
     expect(canNavigate("https://app.shipwith.si/login", APP)).toBe(true);
     expect(canNavigate("https://accounts.google.com/o/oauth2/v2/auth?x=1", APP)).toBe(true);
     expect(canNavigate("https://appleid.apple.com/auth/authorize", APP)).toBe(true);
-    expect(canNavigate("https://github.com/HUSAM-07/shipwith.si", APP)).toBe(false);
+    expect(canNavigate("https://github.com/HUSAM-07/shipwith-superintelligence", APP)).toBe(false);
     expect(canNavigate("http://accounts.google.com/", APP)).toBe(false);
     expect(canNavigate("javascript:alert(1)", APP)).toBe(false);
   });
