@@ -79,6 +79,18 @@ server refusing the token, ends all three.
 and closed. `.github/workflows/measure-desktop.yml` runs it on a Mac for the published app and for
 the change, on every pull request that touches the app.
 
+0.2.0 beside 0.1.3 on an Intel Mac, signed out, the middle of three launches after a first one:
+
+| | 0.1.3 | 0.2.0 |
+|---|---|---|
+| Open | 2.0 s | 1.6 s |
+| Memory, window closed | 100 MB | 71 MB |
+| Memory, window open | 108 MB | 134 MB |
+
+The increase with the window open is unexplained. It's spread over every process, Chromium's own
+network process included, and 0.1.3 was the signed release while 0.2.0 was an unsigned build, so
+compare two signed builds before drawing conclusions from it.
+
 ## Build a DMG on this Mac
 
 ```bash
