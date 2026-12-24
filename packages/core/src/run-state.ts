@@ -28,10 +28,10 @@ export function advanceRun(run: RunRecord, to: RunStatus, now: number, error?: s
 }
 
 /** What a step may record on a run besides its status. */
-export type RunAmend = (current: RunRecord) => Partial<Pick<RunRecord, "steps" | "usage" | "loadedTools">>;
+export type RunAmend = (current: RunRecord) => Partial<Pick<RunRecord, "steps" | "usage" | "loadedTools" | "failovers">>;
 
 /** Applies a change to the stored run (never a copy), so two callers adding usage both count. */
 export function amendRun(run: RunRecord, change: RunAmend): RunRecord {
-  const { steps = run.steps, usage = run.usage, loadedTools = run.loadedTools } = change(run);
-  return { ...run, steps, usage, loadedTools };
+  const { steps = run.steps, usage = run.usage, loadedTools = run.loadedTools, failovers = run.failovers } = change(run);
+  return { ...run, steps, usage, loadedTools, ...(failovers ? { failovers } : {}) };
 }

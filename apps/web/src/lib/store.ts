@@ -53,23 +53,12 @@ export interface State {
   favorites: string[];
   /** Models hidden from the picker in Settings → Models (`connectionId|model`, this browser). */
   hiddenModels: string[];
-  /** Role failovers in a bot's current run, for the run status row. */
-  failovers: Record<string, RunFailover[]>;
 }
 
 export interface Decision {
   phase: "deciding" | "failed";
   answer: "approve" | "reject";
   error?: string;
-}
-
-/** A run moved off a link that failed (a usage limit, a sign-out) onto the next link of its role. */
-export interface RunFailover {
-  runId: string;
-  from: ModelSelection;
-  to: ModelSelection | null;
-  failure: RunFailure;
-  at: number;
 }
 
 function saveKeys(key: string, keys: string[]) {
@@ -118,7 +107,6 @@ let state: State = {
   notifications: { items: [], unread: 0, more: false, loaded: false },
   favorites: typeof localStorage === "undefined" ? [] : loadKeys(FAVORITES_KEY),
   hiddenModels: typeof localStorage === "undefined" ? [] : loadKeys(HIDDEN_KEY),
-  failovers: {},
 };
 
 const listeners = new Set<() => void>();
@@ -617,15 +605,9 @@ function handle(e: ServerEvent) {
       }));
       break;
     }
-    case "run.step": {
-      const f = e.failover;
-      set((s) => ({
-        activity: { ...s.activity, [e.botId]: { step: e.step, detail: e.detail, at: Date.now() } },
-        // Only this run's failovers are kept: an older run's are history.
-        failovers: f ? { ...s.failovers, [e.botId]: [...(s.failovers[e.botId] ?? []).filter((x) => x.runId === e.runId), { runId: e.runId, from: f.from, to: f.to, failure: f.failure, at: Date.now() }] } : s.failovers,
-      }));
+    case "run.step":
+      set((s) => ({ activity: { ...s.activity, [e.botId]: { step: e.step, detail: e.detail, at: Date.now() } } }));
       break;
-    }
     case "approval.requested":
       if (!state.settled[e.approval.id]) set((s) => ({ approvals: [e.approval, ...s.approvals.filter((a) => a.id !== e.approval.id)] }));
       break;

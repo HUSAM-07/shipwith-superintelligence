@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { hostname, platform } from "node:os";
 import { createInterface } from "node:readline/promises";
-import { describeCron, type ServerEvent, type ToolCall } from "@shipwith/core";
+import { describeCron, messageToUser, type ServerEvent, type ToolCall } from "@shipwith/core";
 import { Client, configPath, ShipwithError, loadConfig, saveConfig } from "./client";
 import { VERSION } from "./version";
 
@@ -193,7 +193,8 @@ async function sendAndWait(client: Client, botRef: string, text: string, wait: b
       const en = e.entry;
       if (en.kind === "assistant" && en.text.trim()) console.log(`${c.orange(c.bold(`${bot.emoji} ${bot.name}`))} ${en.text}`);
       for (const call of en.toolCalls ?? []) {
-        if (call.function.name === "send_to_user") console.log(`${c.orange(c.bold(`${bot.emoji} ${bot.name}`))} ${c.yellow("→ you")} ${JSON.parse(call.function.arguments).text}`);
+        const said = messageToUser(call);
+        if (said !== null) console.log(`${c.orange(c.bold(`${bot.emoji} ${bot.name}`))} ${c.yellow("→ you")} ${said}`);
         else console.log(c.dim(`  ⚙ ${renderCall(call)}`));
       }
     }
@@ -341,7 +342,7 @@ async function main() {
         const time = c.dim(new Date(e.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
         if (e.kind === "user") console.log(`${time} ${e.wake && e.wake.kind !== "user_message" ? c.dim(`[${e.wake.kind}] ${e.text.split("\n")[0]}`) : `${c.bold("you")} ${e.text}`}`);
         else if (e.kind === "assistant" && e.text.trim()) console.log(`${time} ${c.orange(c.bold(bot.name))} ${e.text}`);
-        else if (e.kind === "tool_call") for (const call of e.toolCalls ?? []) console.log(`${time} ${call.function.name === "send_to_user" ? `${c.orange(c.bold(bot.name))} ${c.yellow("→ you")} ${JSON.parse(call.function.arguments).text}` : c.dim(`⚙ ${renderCall(call)}`)}`);
+        else if (e.kind === "tool_call") for (const call of e.toolCalls ?? []) console.log(`${time} ${messageToUser(call) !== null ? `${c.orange(c.bold(bot.name))} ${c.yellow("→ you")} ${messageToUser(call)}` : c.dim(`⚙ ${renderCall(call)}`)}`);
       }
       return;
     }

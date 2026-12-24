@@ -3,7 +3,7 @@ import { Box, render, Text, useApp, useInput, useStdout } from "ink";
 import Spinner from "ink-spinner";
 import TextInput from "ink-text-input";
 import { useEffect, useMemo, useState } from "react";
-import type { Approval, BotSummary, ServerEvent, ToolCall, TranscriptEntry } from "@shipwith/core";
+import { messageToUser, type Approval, type BotSummary, type ServerEvent, type ToolCall, type TranscriptEntry } from "@shipwith/core";
 import type { Client } from "./client";
 
 type Line = { key: string; node: React.ReactNode; text: string };
@@ -50,8 +50,9 @@ function toLines(entries: TranscriptEntry[], bot: BotSummary, approvals: Approva
     }
     if (e.kind === "tool_call") {
       for (const c of e.toolCalls ?? []) {
-        if (c.function.name === "send_to_user") {
-          const t = plain(String(args(c).text ?? ""));
+        const said = messageToUser(c);
+        if (said !== null) {
+          const t = plain(said);
           out.push({ key: c.id, text: t, node: <Text><Text color={ORANGE} bold>{bot.emoji} {bot.name} </Text><Text color="yellow">→ you </Text>{t}</Text> });
           continue;
         }

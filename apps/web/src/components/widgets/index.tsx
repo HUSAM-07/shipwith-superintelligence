@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useStore } from "../../lib/store";
 import { ContextMap } from "../ContextMap";
+import { RunChain } from "../chat/RunChain";
 import { copyThreadId } from "../chat/ShareMenu";
 import { fmtCost, fmtDur, TraceWaterfall, type TraceStatus } from "../TraceWaterfall";
 
@@ -194,6 +195,7 @@ export function RunReceipt({ botId, run }: { botId: string; run: RunRecord }) {
         <span>
           · {run.steps} step{run.steps === 1 ? "" : "s"}
         </span>
+        {!!run.failovers?.length && <span>· switched model</span>}
         {failed && <span>· failed</span>}
         <ChevronDown size={11} className={`transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
@@ -211,7 +213,8 @@ export function RunReceipt({ botId, run }: { botId: string; run: RunRecord }) {
         </p>
       )}
       {open && (
-        <div className="mt-2">
+        <div className="mt-2 space-y-3">
+          <RunChain run={run} />
           <TraceWidget botId={botId} runId={run.id} />
         </div>
       )}

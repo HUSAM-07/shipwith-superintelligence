@@ -2,6 +2,7 @@
 // The host (BotAgent Durable Object, or an in-memory store in tests) persists everything;
 // the harness holds no state between steps, so any step can be retried or replayed.
 import { AGENT_MCP_SERVER, AGENT_READ_TOOLS, type AgentEvent } from "../adapters/agent";
+import { messageToUser } from "../ask";
 import { buildContext, buildSystemPrompt, entryTokens, planCompaction, summarise, type PromptInputs } from "../context";
 import { LLMError, type ChatRequest, type ChatResult, type LLM } from "../llm/base";
 import { collectStream } from "../llm/sse";
@@ -331,7 +332,7 @@ export class Harness {
     // Stopped while the model was answering: count what it cost, but don't post it or act on it.
     if (isTerminalRun(run.status)) return { toolCalls: [], cancelled: true };
     const human = isHumanInitiated(run.primaryKind);
-    const hasSend = calls.some((c) => c.function.name === "send_to_user");
+    const hasSend = calls.some((c) => messageToUser(c) !== null);
     const entry = store.append({
       runId,
       thread: run.thread,
@@ -457,11 +458,11 @@ export class Harness {
   }
 
   private async tool(runId: string, callId: string, decision: string, reason?: string): Promise<ToolOutput> {
-    const { ok } = await this.runTool(runId, callId, decision, reason);
-    return { ok };
+    const { ok, endsTurn } = await this.runTool(runId, callId, decision, reason);
+    return { ok, ...(endsTurn ? { endsTurn } : {}) };
   }
 
-  private async runTool(runId: string, callId: string, decision: string, reason?: string): Promise<{ ok: boolean; output: string }> {
+  private async runTool(runId: string, callId: string, decision: string, reason?: string): Promise<{ ok: boolean; output: string; endsTurn?: boolean }> {
     const { store, runtime } = this.deps;
     const run = store.getRun(runId);
     const found = store.findToolCall(runId, callId);
@@ -471,6 +472,7 @@ export class Harness {
     let ok = false;
     let data: unknown;
     let ran = false;
+    let endsTurn: boolean | undefined;
 
     const args = safeJsonParse<Record<string, unknown> | null>(found.call.function.arguments, null);
     if (isTerminalRun(run.status)) output = notExecuted("deny", RUN_OVER);
@@ -501,6 +503,7 @@ export class Harness {
         output = res.output;
         ok = res.ok;
         data = res.data;
+        endsTurn = res.endsTurn;
         if (res.loadTools?.length) {
           const load = res.loadTools;
           this.amend(run, (r) => ({ loadedTools: [...new Set([...r.loadedTools, ...load])] }));
@@ -527,7 +530,7 @@ export class Harness {
       ...(data === undefined ? {} : { data }),
     });
     store.emit({ type: "message", botId: run.botId, entry });
-    return { ok, output };
+    return { ok, output, endsTurn };
   }
 
   private async finish(runId: string, status: "completed" | "skipped" | "failed" | "cancelled", error?: string, limitHit?: boolean): Promise<FinishOutput> {
@@ -540,7 +543,7 @@ export class Harness {
     if (status === "completed" && human) {
       const history = store.history(run.thread).filter((e) => e.runId === runId);
       const lastText = [...history].reverse().find((e) => e.kind === "assistant" && e.text.trim());
-      const sentToUser = history.some((e) => e.toolCalls?.some((c) => c.function.name === "send_to_user"));
+      const sentToUser = history.some((e) => e.toolCalls?.some((c) => messageToUser(c) !== null));
       if (lastText) await store.deliverReply(run, lastText.text, run.replyTo);
       else if (!sentToUser && limitHit) {
         const note = "I ran out of steps before finishing. Tell me to continue and I'll pick up where I left off.";

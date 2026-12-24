@@ -3,6 +3,7 @@
 import type { ToolSchema } from "../llm/openrouter";
 import { widgetCatalogPrompt, widgetNames, type WidgetData, type WidgetName } from "../widgets";
 import type { Attachment, MemoryItem, MemoryScope, Routine, Skill } from "../types";
+import { ASK_MAX_OPTIONS, ASK_MIN_OPTIONS, type AskData } from "../ask";
 import type { ToolContext } from "./execute";
 import { credentialPath, inWorkspace } from "../review";
 import { SETUP_RECIPES } from "../setup/recipes";
@@ -31,6 +32,8 @@ export interface ToolRuntime {
   botHandle: string;
   computer: Computer;
   sendToUser(text: string, urgency: "low" | "normal" | "urgent"): Promise<{ delivered: string[] }>;
+  /** ask_user: puts a question to the user. Missing where nobody can answer it (a board task, a group). */
+  askUser?: (ask: AskData) => Promise<{ delivered: string[] }>;
   memorySearch(query: string, limit: number): Promise<MemoryItem[]>;
   memoryWrite(scope: MemoryScope, content: string, tags: string[]): Promise<MemoryItem>;
   createRoutine(input: { name: string; cron: string; prompt: string; tz?: string }): Promise<Routine>;
@@ -112,6 +115,35 @@ export const TOOLS: ToolDef[] = [
         urgency: { type: "string", enum: ["low", "normal", "urgent"], description: "urgent bypasses quiet hours" },
       },
       required: ["text"],
+    },
+    core: true,
+    sensitive: false,
+    parentOnly: true,
+  },
+  {
+    name: "ask_user",
+    description:
+      "Ask your human to choose, as a card with 2 to 4 options they can click (they can also type their own answer). Use it only when you can't go on without a decision that is theirs: a real choice between different outcomes, where guessing wrong would cost them. Never for permission (sensitive tools already ask), for things you can look up or undo, or for open questions (write those as your reply). Asking ends your turn; the answer arrives as their next message.",
+    parameters: {
+      type: "object",
+      properties: {
+        question: str("One short question that makes sense on its own"),
+        options: {
+          type: "array",
+          minItems: ASK_MIN_OPTIONS,
+          maxItems: ASK_MAX_OPTIONS,
+          items: {
+            type: "object",
+            properties: {
+              title: str("The choice in a few words"),
+              summary: str("What it means for them, in one short line (optional)"),
+              recommended: { type: "boolean", description: "Mark the one you'd pick (at most one)" },
+            },
+            required: ["title"],
+          },
+        },
+      },
+      required: ["question", "options"],
     },
     core: true,
     sensitive: false,
@@ -541,8 +573,8 @@ export const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
 
 export const CORE_TOOL_NAMES = TOOLS.filter((t) => t.core).map((t) => t.name);
 
-/** Manual mode asks before every tool call except these: replying to you, and finding a tool to load. */
-export const MANUAL_FREE = new Set(["send_to_user", "show_widget", "tool_search"]);
+/** Manual mode asks before every tool call except these: talking to you, and finding a tool to load. */
+export const MANUAL_FREE = new Set(["send_to_user", "ask_user", "show_widget", "tool_search"]);
 
 
 export function isSensitive(name: string, args: Record<string, unknown>): boolean {

@@ -10,7 +10,6 @@ import type {
 } from "./types";
 import type { CodingEvent } from "./coding";
 import type { AgentEvent } from "./adapters/agent";
-import type { ModelSelection, RunFailure } from "./runtime/types";
 
 /** Events pushed over the realtime WebSocket (/api/realtime). */
 export type ServerEvent =
@@ -25,11 +24,7 @@ export type ServerEvent =
   | { type: "run.status"; botId: string; run: RunRecord }
   /** The reply the bot's agent is writing, so far (the whole text each time). Not stored: the finished message follows. */
   | { type: "message.draft"; botId: string; id: string; text: string }
-  /**
-   * `failover`: the run's role moved off a link that failed (a usage limit, a sign-out) onto the
-   * next one (`to` null: none was left). The run status row says so.
-   */
-  | { type: "run.step"; botId: string; runId: string; step: string; detail?: string; failover?: { from: ModelSelection; to: ModelSelection | null; failure: RunFailure } }
+  | { type: "run.step"; botId: string; runId: string; step: string; detail?: string }
   /** Live state of a long tool call (the whole state each time, so a missed event loses nothing). */
   | { type: "tool.progress"; botId: string; runId: string; toolCallId: string; data: unknown }
   /** A trace span started, grew or finished (the whole span each time). */

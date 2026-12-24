@@ -60,7 +60,7 @@ import { listModels, providerCredentials, providerStatuses, proxyProblem, remove
 import { getConnector, once, putConnector } from "./connectors/store";
 import { saveSupabase, SupabaseError, type SupabaseProject } from "./connectors/supabase";
 import { boardTasks, getProject, listProjects, migrateSections, toProject, uniqueSlug, type ProjectRow } from "./board";
-import { IMAGE_TYPES, loadAttachments, MAX_FILE_UPLOAD_BYTES, MAX_PREVIEW_BYTES, MAX_UPLOAD_BYTES, storeUpload, UPLOAD_ID, verifyFileSig } from "./files";
+import { cleanFileName, deleteFile, downloadName, filesSent, IMAGE_TYPES, listFiles, loadAttachments, MAX_FILE_UPLOAD_BYTES, MAX_PREVIEW_BYTES, MAX_UPLOAD_BYTES, recordFile, storeUpload, updateFile, UPLOAD_ID, verifyFileSig } from "./files";
 import { createLinkCode, handleTelegramUpdate, setupTelegram, type TelegramConfig } from "./connectors/telegram";
 import type { AccountRow, AccountSettings, BotRow, Env } from "./env";
 import { entitlements } from "./plans";
@@ -255,7 +255,7 @@ app.get("/f/:id/:sig", async (c) => {
   if (!obj) return c.text("not found", 404);
   const mime = obj.httpMetadata?.contentType ?? "application/octet-stream";
   const image = id.startsWith("img_") && IMAGE_TYPES.has(mime);
-  const name = obj.customMetadata?.name || id;
+  const name = image ? id : await downloadName(c.env, id, obj.customMetadata?.name || id);
   return new Response(obj.body, {
     headers: {
       "content-type": image ? mime : "application/octet-stream",
@@ -999,6 +999,7 @@ api.post("/bots/:id/messages", async (c) => {
     replyTo: { kind: surface === "cli" ? "cli" : "web" },
     clientId: typeof b.clientId === "string" ? b.clientId.slice(0, 100) || undefined : undefined,
   });
+  await filesSent(c.env, c.get("account").id, attachments.map((a) => a.id), r.id, r.project_id ?? null).catch((err) => console.error("filing attachments failed", err));
   return c.json(res, 202);
 });
 
@@ -1015,9 +1016,40 @@ api.post("/uploads", async (c) => {
   if (bytes.byteLength === 0) return c.json({ error: "empty_upload" }, 400);
   if (bytes.byteLength > max) return tooLarge();
   const dim = (h: string) => Math.max(0, Math.min(100_000, Number(c.req.header(h)) || 0)) || undefined;
-  const name = decodeURIComponent(c.req.header("x-file-name") ?? "").replace(/[^\w.\- ]+/g, "_").slice(0, 120) || (image ? "image" : "file");
-  return c.json(await storeUpload(c.env, c.get("account").id, bytes, { mime, name, width: image ? dim("x-image-width") : undefined, height: image ? dim("x-image-height") : undefined }), 201);
+  let given = "";
+  try {
+    given = decodeURIComponent(c.req.header("x-file-name") ?? "");
+  } catch {
+    // not URI-encoded: it gets a plain name
+  }
+  const name = cleanFileName(given) || (image ? "image" : "file");
+  const account = c.get("account");
+  // Uploaded into a project from the Files page; anything else is filed when it's sent.
+  const projectId = c.req.header("x-project-id") || null;
+  if (projectId && !(await getProject(c.env, account.id, projectId))) return c.json({ error: "project_not_found" }, 404);
+  const stored = await storeUpload(c.env, account.id, bytes, { mime, name, width: image ? dim("x-image-width") : undefined, height: image ? dim("x-image-height") : undefined });
+  return c.json(await recordFile(c.env, account.id, stored, projectId), 201);
 });
+
+// The Files page: everything you uploaded, sorted into your projects.
+api.get("/files", async (c) => c.json(await listFiles(c.env, c.get("account").id)));
+
+api.patch("/files/:id", async (c) => {
+  const b = await body<{ name: string; projectId: string | null }>(c);
+  const change: { name?: string; projectId?: string | null } = {};
+  if (b.name !== undefined) {
+    change.name = cleanFileName(String(b.name));
+    if (!change.name) return c.json({ error: "name_required" }, 400);
+  }
+  if (b.projectId !== undefined) {
+    change.projectId = b.projectId || null;
+    if (change.projectId && !(await getProject(c.env, c.get("account").id, change.projectId))) return c.json({ error: "project_not_found" }, 404);
+  }
+  const file = await updateFile(c.env, c.get("account").id, c.req.param("id"), change);
+  return file ? c.json(file) : notFound(c);
+});
+
+api.delete("/files/:id", async (c) => ((await deleteFile(c.env, c.get("account").id, c.req.param("id"))) ? c.json({ ok: true }) : notFound(c)));
 
 api.post("/bots/:id/read", async (c) => {
   const r = await ownBot(c);
@@ -1053,6 +1085,12 @@ api.post("/bots/:id/widgets", async (c) => {
 });
 
 // The trace waterfall: a run with every model and tool call it made (time, tokens, cost).
+/** This week against last, for the agent's overview. */
+api.get("/bots/:id/weeks", async (c) => {
+  const r = await ownBot(c);
+  return r ? c.json(await botStub(c.env, r.id).weeks()) : notFound(c);
+});
+
 api.get("/bots/:id/runs/:runId/trace", async (c) => {
   const r = await ownBot(c);
   if (!r) return notFound(c);
@@ -1182,6 +1220,15 @@ api.post("/bots/:id/memory", async (c) => {
   const b = await body<{ scope: "core" | "long" | "shared"; content: string; tags: string[] }>(c);
   if (!b.content?.trim()) return c.json({ error: "content_required" }, 400);
   return c.json(await botStub(c.env, r.id).addMemory(b.scope ?? "long", b.content.trim(), b.tags ?? []), 201);
+});
+
+api.patch("/bots/:id/memory/:mid", async (c) => {
+  const r = await ownBot(c);
+  if (!r) return notFound(c);
+  const { content } = await body<{ content: string }>(c);
+  if (!content?.trim()) return c.json({ error: "content_required" }, 400);
+  const item = await botStub(c.env, r.id).updateMemory(c.req.param("mid"), content.trim());
+  return item ? c.json(item) : notFound(c);
 });
 
 api.delete("/bots/:id/memory/:mid", async (c) => {

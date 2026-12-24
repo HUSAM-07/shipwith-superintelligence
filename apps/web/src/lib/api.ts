@@ -1,7 +1,7 @@
 // Thin REST client for the shipwith app server.
 import type { AgentEvent, AgentHost, Autonomy, CodingEvent, CodingTask, CommandBody, DeployKind, DriverId, DriverStatus, ProjectCoding, Repo, RunnerInfo, SpecEditResult, SpecMessage, TaskState, TurnPurpose } from "@shipwith/core";
 import type { AuthFlow, Catalog, ConnectionStatus, DriverFamily, LinkView, Model, ModelSelection, ProviderId, RoleId, RolePolicy } from "@shipwith/core";
-import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Notification, NotificationCategory, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
+import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Notification, NotificationCategory, Project, Routine, RunRecord, RunWeek, Skill, Span, StoredFile, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
 export const MESSAGE_PAGE = 150;
@@ -260,7 +260,7 @@ export const api = {
   send: (id: string, text: string, clientId: string, attachments: Attachment[] = []) =>
     req<{ entry: Entry | null; runId: string | null; queued: boolean }>("POST", `/api/bots/${id}/messages`, { text, clientId, surface: "web", attachments: attachments.map((a) => a.id) }, AbortSignal.timeout(30_000)),
   /** Uploads an attachment (a prepared image or any file), reporting progress from 0 to 100. XHR, since fetch can't report upload progress. */
-  upload: (file: PreparedImage | { blob: Blob; name: string }, onProgress?: (percent: number) => void): Promise<Attachment> =>
+  upload: (file: PreparedImage | { blob: Blob; name: string }, onProgress?: (percent: number) => void, projectId?: string | null): Promise<StoredFile> =>
     new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", "/api/uploads");
@@ -268,6 +268,7 @@ export const api = {
       if (token) xhr.setRequestHeader("authorization", `Bearer ${token}`);
       xhr.setRequestHeader("content-type", file.blob.type || "application/octet-stream");
       xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name));
+      if (projectId) xhr.setRequestHeader("x-project-id", projectId);
       if ("width" in file) {
         xhr.setRequestHeader("x-image-width", String(file.width));
         xhr.setRequestHeader("x-image-height", String(file.height));
@@ -282,14 +283,18 @@ export const api = {
         }
         if (xhr.status >= 200 && xhr.status < 300) {
           onProgress?.(100);
-          resolve(json as Attachment);
+          resolve(json as StoredFile);
         } else reject(new ApiError(xhr.status, json?.error ?? "upload_failed", json?.detail));
       };
       xhr.onerror = () => reject(new ApiError(0, "upload_failed", "The upload didn't reach the server."));
       xhr.send(file.blob);
     }),
+  uploads: () => req<{ files: StoredFile[]; more: boolean }>("GET", "/api/files"),
+  updateUpload: (id: string, b: { name?: string; projectId?: string | null }) => req<StoredFile>("PATCH", `/api/files/${id}`, b),
+  deleteUpload: (id: string) => req("DELETE", `/api/files/${id}`),
   read: (id: string) => req("POST", `/api/bots/${id}/read`),
   runs: (id: string, limit = 30) => req<RunRecord[]>("GET", `/api/bots/${id}/runs?limit=${limit}`),
+  weeks: (id: string) => req<{ current: RunWeek; previous: RunWeek }>("GET", `/api/bots/${id}/weeks`),
   cancelRun: (id: string, runId: string) => req<RunRecord>("POST", `/api/bots/${id}/runs/${runId}/cancel`),
   queue: () => req<QueueSnapshot>("GET", "/api/queue"),
   /** Steering: notes waiting for a running agent's next step, and taking one back. */
@@ -318,6 +323,7 @@ export const api = {
 
   memory: (id: string) => req<MemoryItem[]>("GET", `/api/bots/${id}/memory`),
   addMemory: (id: string, b: { scope: string; content: string }) => req<MemoryItem>("POST", `/api/bots/${id}/memory`, b),
+  updateMemory: (id: string, mid: string, content: string) => req<MemoryItem>("PATCH", `/api/bots/${id}/memory/${mid}`, { content }),
   deleteMemory: (id: string, mid: string) => req("DELETE", `/api/bots/${id}/memory/${mid}`),
   sharedMemory: () => req<MemoryItem[]>("GET", "/api/memory/shared"),
   deleteShared: (mid: string) => req("DELETE", `/api/memory/shared/${mid}`),

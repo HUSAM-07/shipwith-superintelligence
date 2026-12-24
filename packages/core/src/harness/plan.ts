@@ -52,6 +52,8 @@ export interface ApprovalOutput {
 }
 export interface ToolOutput {
   ok: boolean;
+  /** The turn is over once this step's calls are done: the agent asked the person something. */
+  endsTurn?: boolean;
 }
 export interface FinishOutput {
   status: string;
@@ -118,19 +120,25 @@ export async function runPlan(io: PlanIO, opts: PlanOptions): Promise<{ status: 
         limitHit = false;
         break;
       }
+      let ends = false;
       for (const call of model.toolCalls) {
         const review = await io.step<ReviewOutput>(`review-${i}-${call.id}`, { kind: "review", iteration: i, callId: call.id });
         let decision: ToolDecision = review.verdict === "allow" ? "allow" : "deny";
         if (review.verdict === "ask" && review.approvalId) {
           decision = await awaitApproval(io, review.approvalId, review.timeoutMs ?? 600_000);
         }
-        await io.step<ToolOutput>(`tool-${i}-${call.id}`, {
+        const tool = await io.step<ToolOutput>(`tool-${i}-${call.id}`, {
           kind: "tool",
           iteration: i,
           callId: call.id,
           decision,
           reason: review.reason,
         });
+        ends ||= !!tool.endsTurn;
+      }
+      if (ends) {
+        limitHit = false;
+        break;
       }
     }
     await io.step<FinishOutput>("finish", { kind: "finish", status: "completed", limitHit });

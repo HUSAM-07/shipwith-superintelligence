@@ -1,4 +1,5 @@
 // Tool execution. Pure dispatch over the host-provided ToolRuntime.
+import { parseAsk } from "../ask";
 import { describeCron, isValidCron } from "../cron";
 import { validateWidget } from "../widgets";
 import { isSetupStep } from "../setup/card";
@@ -14,6 +15,8 @@ export interface ToolOutcome {
   loadTools?: string[];
   /** Structured result for the UI, saved on the transcript entry. Never shown to the model. */
   data?: unknown;
+  /** The turn ends once the calls of this step are done (ask_user). */
+  endsTurn?: boolean;
 }
 
 /** Per-call context for tools that report live progress or must resume after an engine retry. */
@@ -77,6 +80,13 @@ async function runTool(name: string, args: Record<string, unknown>, rt: ToolRunt
           | "urgent";
         const r = await rt.sendToUser(text, urgency);
         return { ok: true, output: `Delivered to: ${r.delivered.join(", ") || "web inbox"}` };
+      }
+      case "ask_user": {
+        const ask = parseAsk(args);
+        if ("error" in ask) return { ok: false, output: ask.error };
+        if (!rt.askUser) return { ok: false, output: "Nobody can answer a question here. Decide yourself, and say what you chose in your summary." };
+        await rt.askUser(ask);
+        return { ok: true, output: "Asked. End your turn now: their answer comes as their next message.", data: ask, endsTurn: true };
       }
       case "shell": {
         const command = String(args.command ?? "");

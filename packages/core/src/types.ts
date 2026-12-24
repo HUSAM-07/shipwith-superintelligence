@@ -1,6 +1,6 @@
 // Shared domain types for shipwith. Runtime-agnostic: used by the Cloudflare server,
 // the Temporal worker, the web app and the CLI.
-import type { ModelSelection } from "./runtime/types";
+import type { ModelSelection, RunFailure } from "./runtime/types";
 
 export type Surface = "web" | "cli" | "telegram" | "slack" | "api" | "system";
 
@@ -208,6 +208,23 @@ export interface Attachment {
   height?: number;
 }
 
+/** A person's file, as the Files page lists it. */
+export interface StoredFile extends Attachment {
+  projectId: string | null;
+  /** The agent it was first sent to. */
+  botId: string | null;
+  createdAt: number;
+}
+
+/** What an agent did in a week, for the comparison in its overview. */
+export interface RunWeek {
+  finished: number;
+  failed: number;
+  cost: number;
+  /** Time spent working, in ms. */
+  ms: number;
+}
+
 /** OpenAI-compatible chat message as sent to OpenRouter. */
 export interface ChatMessage {
   role: ChatRole;
@@ -285,8 +302,18 @@ export interface RunRecord {
   usage: Usage;
   error?: string | null;
   loadedTools: string[];
+  /** Each time the run moved off a model that failed (a usage limit, a sign-out), in order. Absent: it never did. */
+  failovers?: RunHop[];
   startedAt: number;
   endedAt?: number | null;
+}
+
+/** One failover: the link that failed, the one that took over (null: none left), why and when. */
+export interface RunHop {
+  from: ModelSelection;
+  to: ModelSelection | null;
+  failure: RunFailure;
+  at: number;
 }
 
 /**
