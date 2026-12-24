@@ -52,7 +52,8 @@ JavaScript to open the app: 588 KB to 459 KB gzip (landing page 329 to 277). Pre
 ## Phase 5: names
 - [x] Repo links to `HUSAM-07/shipwith-superintelligence`, including the one npm checks when publishing.
 - [ ] First npm publish, then the trusted publisher with the new repo name: `docs/coding-agents.md` (user).
-- [ ] Cloudflare resource names: plan in `docs/plans/cloudflare-rename.md`, waiting for a decision.
+- [x] Cloudflare resource names: Worker, Workflow, database and bucket are `shipwith` (`docs/plans/cloudflare-rename.md`).
+- [ ] Delete the old `drake-files` bucket and the empty `drake-agent-run` Workflow, on the user's yes.
 - [x] Scan of the whole git history for known key formats: only test placeholders.
 - [ ] `drake` folder: move what only exists there, then delete on the user's explicit yes.
 
