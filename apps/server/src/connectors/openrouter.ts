@@ -3,7 +3,7 @@
 // account run on it. The server-level OPENROUTER_API_KEY is only a fallback for accounts listed
 // in SHARED_KEY_EMAILS.
 import type { Env } from "../env";
-import { connectionForProvider, deleteConnection, insertConnection, readConfig, updateConnection, type ConnectionPublic } from "../connections/store";
+import { connectionForProvider, deleteConnection, insertConnection, readConfig, updateConnection, type ConnectionPublic, type ConnectionRow } from "../connections/store";
 
 export interface OpenRouterKeyInfo {
   label: string | null;
@@ -88,7 +88,11 @@ export async function saveOpenRouterKey(env: Env, accountId: string, key: string
 }
 
 export async function getOpenRouterKey(env: Env, accountId: string): Promise<{ key: string; public: OpenRouterKeyPublic } | null> {
-  const row = await connectionForProvider(env, accountId, "openrouter");
+  return openRouterKeyOf(env, await connectionForProvider(env, accountId, "openrouter"));
+}
+
+/** The key an OpenRouter connection holds. */
+export async function openRouterKeyOf(env: Env, row: ConnectionRow | null | undefined): Promise<{ key: string; public: OpenRouterKeyPublic } | null> {
   if (!row) return null;
   const { apiKey } = await readConfig(env, row);
   if (!apiKey) return null;

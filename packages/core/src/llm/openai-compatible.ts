@@ -4,7 +4,7 @@
 // Workers, Node and the browser.
 import type { ToolCall } from "../types";
 import type { FlavorQuirks } from "../runtime/flavors";
-import { LLMError, withCacheBreakpoints, type ChatDelta, type ChatRequest, type ChatResult, type LLM } from "./base";
+import { LLMError, retrying, withCacheBreakpoints, type ChatDelta, type ChatRequest, type ChatResult, type LLM } from "./base";
 import { claudeVersion, takesSampling } from "./anthropic";
 import { sseEvents } from "./sse";
 
@@ -58,18 +58,7 @@ export class OpenAICompatible implements LLM {
 
   async chat(req: ChatRequest): Promise<ChatResult> {
     const body = this.requestBody(req);
-    const maxRetries = this.options.maxRetries ?? 2;
-    let lastErr: unknown;
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      try {
-        return await this.once(body, req.model);
-      } catch (err) {
-        lastErr = err;
-        if (!(err instanceof LLMError) || !err.retryable || attempt === maxRetries) throw err;
-        await new Promise((r) => setTimeout(r, 400 * 2 ** attempt + Math.random() * 200));
-      }
-    }
-    throw lastErr;
+    return retrying(this.options.maxRetries ?? 2, () => this.once(body, req.model));
   }
 
   /** POSTs to chat/completions; a dropped or timed-out connection is a retryable LLMError. */
@@ -127,15 +116,26 @@ export class OpenAICompatible implements LLM {
     };
   }
 
-  /** The call streamed (`stream: true` with usage in the last chunk). Not retried: a retry would repeat what was already shown. */
+  /** Opens a stream. Until it's open nothing has been shown, so this much is retried like `chat`. */
+  private open(body: Record<string, unknown>, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+    return retrying(this.options.maxRetries ?? 2, async () => {
+      const res = await this.post(body, signal);
+      if (!res.ok) throw this.httpError(res, await res.text());
+      if (!res.body) throw new LLMError(`${this.options.name} sent no stream`, 502, true);
+      return res.body;
+    });
+  }
+
+  /** The call streamed (`stream: true` with usage in the last chunk). Once it's open it isn't retried: the caller decides what to do with half a reply. */
   async *stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<ChatDelta> {
-    const res = await this.post({ ...this.requestBody(req), stream: true, stream_options: { include_usage: true } }, signal);
-    if (!res.ok) throw this.httpError(res, await res.text());
-    if (!res.body) throw new LLMError(`${this.options.name} sent no stream`, 502, true);
-    let finishReason = "stop";
+    const body = await this.open({ ...this.requestBody(req), stream: true, stream_options: { include_usage: true } }, signal);
+    let finishReason: string | null = null;
     let model = req.model;
-    for await (const e of sseEvents(res.body)) {
-      if (e.data === "[DONE]") break;
+    for await (const e of sseEvents(body)) {
+      if (e.data === "[DONE]") {
+        finishReason ??= "stop";
+        break;
+      }
       let chunk: any;
       try {
         chunk = JSON.parse(e.data);
@@ -155,6 +155,8 @@ export class OpenAICompatible implements LLM {
       if (choice?.finish_reason) finishReason = choice.finish_reason;
       if (chunk.usage) yield { type: "usage", usage: usageOf(chunk.usage) };
     }
+    // Cut off partway, or never a stream at all.
+    if (!finishReason) throw new LLMError(`${this.options.name}'s reply ended early`, 502, false);
     yield { type: "done", finishReason, model };
   }
 }

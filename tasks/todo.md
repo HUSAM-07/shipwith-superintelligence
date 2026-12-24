@@ -30,12 +30,14 @@ House style: a pure transition table plus one guarded writer, as in `packages/co
 - [x] Onboarding: this Mac, its CLIs, then a model; finished by a working connection or Skip, per account.
 
 ## Phase 3: speed
-Baseline (gzip): entry 160 KB, AppShell 125 KB, shared `spinner` chunk 96 KB, CSS 50 KB; 5.6 MB precached.
-- [ ] Refetch model providers only on `runners.updated`. (v)
-- [ ] Stream API-provider replies, with a `Draft` leaf so one token doesn't re-render the chat. (v: `chat()` only)
-- [ ] `loadOlder`: one request at a time, dedupe, know when history ends. (v)
-- [ ] `/me` and `/providers`: one connections query instead of a loop. Parallel boot.
-- [ ] Indexes (additive migration). Precache only the app shell. Lazy settings, trace, queue and coding pages.
+JavaScript to open the app: 588 KB to 459 KB gzip (landing page 329 to 277). Precached: 5.6 MB to 2.0 MB.
+- [x] API-provider replies stream into the chat (`Harness.reply`), direct chats only. Opening a stream is retried like
+      `chat`; one that breaks off, or a server that can't stream, falls back to `chat`. A `DraftReply` leaf redraws alone.
+- [x] `loadOlder`: one page at a time, each message once, stops at the first message.
+- [x] Model providers are refetched only on `runners.updated`. `/me` and `/providers` read connections once.
+- [x] Parallel boot. Indexes: `0017_indexes.sql` (additive), and `runs` in each agent's own database.
+- [x] Settings, projects, traces, queue and the other pages load when opened (`lib/lazy.tsx`), with Try again if
+      that fails. Icons ship without two unused weights. Only the app shell is precached.
 
 ## Phase 4: UX states
 - [ ] One `useAsync` / `useAction`: loading, error with Retry, ready; no silent failures or double submits.

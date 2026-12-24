@@ -4,6 +4,8 @@ import type { AuthFlow, Catalog, ConnectionStatus, DriverFamily, LinkView, Model
 import type { Approval, Attachment, BotSummary, ContextMapData, Group, MemoryItem, Notification, NotificationCategory, Project, Routine, RunRecord, Skill, Span, Task, TranscriptEntry } from "@shipwith/core";
 import type { PreparedImage } from "./images";
 
+export const MESSAGE_PAGE = 150;
+
 export const TOKEN_KEY = "shipwith.token";
 /** Where the token lived before the rename; read once and moved. */
 const LEGACY_TOKEN_KEY = "drake.token";
@@ -252,8 +254,9 @@ export const api = {
   clearMessages: (id: string) => req("DELETE", `/api/bots/${id}/messages`),
   /** The conversation's shareable thread ID (minted on first ask, new after a clear). */
   threadId: (id: string) => req<{ id: string }>("GET", `/api/bots/${id}/thread`),
+  /** The newest `MESSAGE_PAGE` messages, or the ones before `before`. Fewer means there are no older ones. */
   messages: (id: string, opts: { before?: number; activity?: boolean } = {}) =>
-    req<Entry[]>("GET", `/api/bots/${id}/messages?limit=150${opts.before ? `&before=${opts.before}` : ""}${opts.activity ? "&activity=1" : ""}`),
+    req<Entry[]>("GET", `/api/bots/${id}/messages?limit=${MESSAGE_PAGE}${opts.before ? `&before=${opts.before}` : ""}${opts.activity ? "&activity=1" : ""}`),
   send: (id: string, text: string, clientId: string, attachments: Attachment[] = []) =>
     req<{ entry: Entry | null; runId: string | null; queued: boolean }>("POST", `/api/bots/${id}/messages`, { text, clientId, surface: "web", attachments: attachments.map((a) => a.id) }, AbortSignal.timeout(30_000)),
   /** Uploads an attachment (a prepared image or any file), reporting progress from 0 to 100. XHR, since fetch can't report upload progress. */

@@ -238,12 +238,12 @@ describe("crash and replay", () => {
     await stub(id).drain();
     await finishTurn(id, { ok: true, text: SPEC });
     await stub(id).drain();
-    // The task is waiting for approval; a notify effect whose project vanished… simulate a handler that throws.
+    // The task is waiting for approval. Without a repository the PR effect throws; that comes first, as the task's own alarm may run the effect as soon as it's there.
+    await env.DB.prepare(`UPDATE projects SET repo = NULL WHERE id = ?`).bind(project.id).run();
     await runInDurableObject(stub(id), (_t, state) => {
       state.storage.sql.exec(`DELETE FROM effects`);
       state.storage.sql.exec(`INSERT INTO effects (id, pos, command_id, type, data, status, attempts, available_at) VALUES ('fx_bad', 1, 'c', 'pr.create', ?, 'pending', 4, 0)`, JSON.stringify({ type: "pr.create" }));
     });
-    await env.DB.prepare(`UPDATE projects SET repo = NULL WHERE id = ?`).bind(project.id).run();
     await stub(id).drain();
     const s = await snap(id);
     expect(s.events.at(-1)).toMatchObject({ type: "effect.failed" });

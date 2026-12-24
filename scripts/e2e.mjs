@@ -140,6 +140,22 @@ async function providerChecks() {
   await say(gpt.id, "hello there");
   run = await waitIdle(gpt.id, "openai run");
   ok(run.status === "completed" && (await lastAssistant(gpt.id))?.text === "Echo: hello there" && (await calls()).some((x) => x.provider === "openai" && x.model === "gpt-5.6-terra"), "a bot on OpenAI replies through OpenAI's API");
+  // The reply shows in the chat while the model writes it, then the stored message takes over.
+  const live = [];
+  const rt = new WebSocket(`${BASE.replace(/^http/, "ws")}/api/realtime?ticket=${encodeURIComponent((await api("POST", "/api/socket-ticket", { client: "web" })).json.ticket)}`);
+  rt.onmessage = (m) => live.push(JSON.parse(m.data));
+  await until(() => live.some((e) => e.type === "hello"), "realtime hello");
+  await say(gpt.id, "tell me a story");
+  run = await waitIdle(gpt.id, "streamed run");
+  const story = (await lastAssistant(gpt.id)).text;
+  const written = await until(() => {
+    const at = live.findIndex((e) => e.type === "message" && e.entry.text === story);
+    return at >= 0 && live.slice(0, at).filter((e) => e.type === "message.draft" && e.botId === gpt.id);
+  }, "the stored reply on the socket");
+  ok(written.length >= 3 && written.every((d, i) => story.startsWith(d.text) && (!i || d.text.length > written[i - 1].text.length)), "a reply from an API provider streams to the chat as it's written");
+  ok(run.usage.promptTokens === 1200 && run.usage.completionTokens === 40, "a streamed call reports its usage");
+  rt.close();
+  await calls();
   const switched = (await api("PATCH", `/api/bots/${gpt.id}`, { provider: "xai", model: "grok-4.7" })).json;
   await say(gpt.id, "and now");
   run = await waitIdle(gpt.id, "xai run");

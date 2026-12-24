@@ -3,7 +3,8 @@
 // the harness holds no state between steps, so any step can be retried or replayed.
 import { AGENT_MCP_SERVER, AGENT_READ_TOOLS, type AgentEvent } from "../adapters/agent";
 import { buildContext, buildSystemPrompt, entryTokens, planCompaction, summarise, type PromptInputs } from "../context";
-import type { LLM } from "../llm/openrouter";
+import { LLMError, type ChatRequest, type ChatResult, type LLM } from "../llm/base";
+import { collectStream } from "../llm/sse";
 import type { ServerEvent } from "../protocol";
 import { approvalTtlMs, autoReview, classifyAction, hardDeny, ruleReview, type ReviewInput, type ReviewTranscript } from "../review";
 import { gateWake, isHumanInitiated, isUnattended, needsGate } from "../router";
@@ -307,7 +308,7 @@ export class Harness {
     });
     let res: Awaited<ReturnType<LLM["chat"]>>;
     try {
-      res = await llm.chat({
+      res = await this.reply(run, `${runId}:${iteration}`, {
         model,
         messages: messages.messages,
         cacheBreakpoints: messages.cacheBreakpoints,
@@ -739,6 +740,34 @@ export class Harness {
       createdAt: e.receivedAt,
     });
     store.emit({ type: "message", botId: e.botId, entry });
+  }
+
+  /**
+   * The model's turn. When someone is waiting in the chat and the provider can stream, the reply
+   * shows there as it's written (`message.draft`, under `draftId`); the stored message replaces it.
+   */
+  private async reply(run: RunRecord, draftId: string, req: ChatRequest): Promise<ChatResult> {
+    const { store, llm } = this.deps;
+    if (!llm.stream || run.thread !== "dm" || !isHumanInitiated(run.primaryKind)) return llm.chat(req);
+    let text = "";
+    let nextAt = 0;
+    let started = false;
+    try {
+      return await collectStream(llm.stream(req), req.model, (d) => {
+        started = true;
+        if (d.type !== "text") return;
+        text += d.text;
+        const now = this.now();
+        // Each draft is the whole text so far, so a long reply sends them further apart.
+        if (now < nextAt || !text.trim() || isTerminalRun(store.getRun(run.id).status)) return;
+        nextAt = now + 100 + text.length / 40;
+        store.emit({ type: "message.draft", botId: run.botId, id: draftId, text });
+      });
+    } catch (err) {
+      // A stream that broke off, or a server that can't stream: ask again for the whole reply.
+      if (!started && err instanceof LLMError && (err.retryable || [401, 402, 403].includes(err.status))) throw err;
+      return llm.chat(req);
+    }
   }
 
   /** What the system prompt is built from, for a model turn or a delegated one. */
