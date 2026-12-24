@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "drake",
+  "name": "shipwith",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -37,12 +37,17 @@
     "RUN_ENGINE": "workflows",
     "COMPUTER_SLEEP_AFTER_MINUTES": "15",
     "MAX_ITERATIONS": "24",
-    "EMAIL_FROM": "updates@shipwith.si"
+    "EMAIL_FROM": "updates@shipwith.si",
+    // On while the database and files move to their shipwith names (src/pause.ts).
+    "PAUSED": "1"
     // Live previews stay off until *.preview.shipwith.si has its wildcard DNS record and route
     // (open question O3); then add "PREVIEW_DOMAIN": "preview.shipwith.si" and the route.
   },
   "d1_databases": [{ "binding": "DB", "database_name": "drake", "database_id": "f6bcdbcd-1958-4a56-bae4-5d2abb342771", "migrations_dir": "migrations" }],
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "drake-files" }],
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "drake-files" },
+    { "binding": "FILES_NEXT", "bucket_name": "shipwith-files" }
+  ],
   "durable_objects": {
     "bindings": [
       { "name": "BOT", "class_name": "BotAgent" },
@@ -56,8 +61,10 @@
     { "tag": "v1", "new_sqlite_classes": ["BotAgent", "AccountHub", "Computer"] },
     { "tag": "v2", "new_sqlite_classes": ["SpecTask"] }
   ],
-  "workflows": [{ "name": "drake-agent-run", "binding": "RUN_WORKFLOW", "class_name": "AgentRunWorkflow" }],
-  "containers": [{ "class_name": "Computer", "image": "./computer/Dockerfile", "instance_type": "standard-1", "max_instances": 50 }],
+  "workflows": [{ "name": "shipwith-agent-run", "binding": "RUN_WORKFLOW", "class_name": "AgentRunWorkflow" }],
+  // The name must stay: Cloudflare ties the application to the Computer objects and can't rename it, and
+  // a deploy with another name fails halfway (after the new code is live, before the Workflow exists).
+  "containers": [{ "name": "drake-computer", "class_name": "Computer", "image": "./computer/Dockerfile", "instance_type": "standard-1", "max_instances": 50 }],
   "browser": { "binding": "BROWSER" },
   // Email updates (src/email.ts): Cloudflare Email Sending. shipwith.si must be onboarded as a
   // sending domain (Compute > Email Service > Email Sending). The binding may only send as EMAIL_FROM.
@@ -69,7 +76,8 @@
     { "name": "HOOK_LIMIT", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } }
   ],
   // Maintenance: reconcile stuck board tasks and prune expired rows (src/maintenance.ts).
-  "triggers": { "crons": ["*/15 * * * *"] },
+  // Every minute while paused, to copy files; normally every 15.
+  "triggers": { "crons": ["* * * * *"] },
   "env": {
     "dev": {
       // Don't inherit the production custom domain.
