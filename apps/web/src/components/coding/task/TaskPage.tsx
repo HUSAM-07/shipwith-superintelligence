@@ -49,7 +49,7 @@ export function useTaskData(taskId: string | undefined) {
     seq.current = 0;
     load().catch((e) => setError((e as Error).message));
     return onCodingEvent((e) => {
-      if (e.type === "task.updated" && e.taskId === taskId && e.seq > seq.current) load(seq.current).catch(() => {});
+      if (e.type === "resynced" || (e.type === "task.updated" && e.taskId === taskId && e.seq > seq.current)) load(seq.current).catch(() => {});
       if (e.type === "task.activity" && e.taskId === taskId) setData((d) => (d ? { ...d, activity: appendActivity(d.activity, e.turnId, e.event as AgentEvent) } : d));
     });
   }, [taskId, load]);

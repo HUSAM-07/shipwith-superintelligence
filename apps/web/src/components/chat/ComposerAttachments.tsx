@@ -6,7 +6,7 @@
 // Kobra's Attachment kinds and tints, so a file looks the same everywhere in the app.
 import type { Attachment } from "@shipwith/core";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Download, X } from "@/components/icons";
+import { Download, RotateCcw, X } from "@/components/icons";
 import { fileKind, KIND_ICON, KIND_TINT } from "../kobra/attachment";
 import { formatBytes } from "../kobra/_shared";
 
@@ -22,20 +22,20 @@ export interface PendingAttachment {
   error?: string;
 }
 
-export function AttachmentStrip({ items, onRemove }: { items: PendingAttachment[]; onRemove: (key: string) => void }) {
+export function AttachmentStrip({ items, onRemove, onRetry }: { items: PendingAttachment[]; onRemove: (key: string) => void; onRetry: (key: string) => void }) {
   return (
     // Padding inside the scroller leaves room for the ring and the corner badge, which sit outside each tile.
     <div className="flex gap-3 overflow-x-auto overflow-y-hidden px-3 pt-3 pb-2" role="list" aria-label="Attachments">
       <AnimatePresence initial={false}>
         {items.map((p) => (
-          <AttachmentTile key={p.key} item={p} onRemove={() => onRemove(p.key)} />
+          <AttachmentTile key={p.key} item={p} onRemove={() => onRemove(p.key)} onRetry={() => onRetry(p.key)} />
         ))}
       </AnimatePresence>
     </div>
   );
 }
 
-function AttachmentTile({ item, onRemove }: { item: PendingAttachment; onRemove: () => void }) {
+function AttachmentTile({ item, onRemove, onRetry }: { item: PendingAttachment; onRemove: () => void; onRetry: () => void }) {
   const reduced = useReducedMotion();
   const kind = fileKind(item.name);
   const Icon = KIND_ICON[kind];
@@ -62,6 +62,11 @@ function AttachmentTile({ item, onRemove }: { item: PendingAttachment; onRemove:
           </>
         )}
       </div>
+      {item.error && (
+        <button type="button" onClick={onRetry} aria-label={`Upload ${item.name} again`} className="absolute inset-0 flex items-center justify-center rounded-xl bg-destructive-subtle/80 text-destructive">
+          <RotateCcw size={18} />
+        </button>
+      )}
       {/* The upload ring: a rounded square traced clockwise from the top. */}
       {!landed && !item.error && (
         <svg className="pointer-events-none absolute -inset-[3px] size-[62px] overflow-visible text-brand" viewBox="0 0 62 62" aria-hidden>

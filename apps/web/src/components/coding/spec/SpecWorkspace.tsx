@@ -44,7 +44,7 @@ export function SpecWorkspace({ taskId, open, onClose, onTask }: { taskId: strin
       });
     load().catch((e) => toast((e as Error).message, "err"));
     return onCodingEvent((e) => {
-      if (e.type === "coding.updated" && e.taskId === taskId) load().catch(() => {});
+      if (e.type === "resynced" || (e.type === "coding.updated" && e.taskId === taskId)) load().catch(() => {});
     });
   }, [taskId, open]);
 

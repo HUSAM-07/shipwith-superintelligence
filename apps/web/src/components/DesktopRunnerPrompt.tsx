@@ -22,18 +22,26 @@ export async function pairThisMac(): Promise<boolean> {
   }
 }
 
-export function DesktopRunnerPrompt() {
+/** `onAnswered`: there is nothing (more) to ask, so the next first-run step can show. */
+export function DesktopRunnerPrompt({ onAnswered }: { onAnswered: () => void }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!desktop || runnerDeclined()) return;
+    if (!desktop || runnerDeclined()) return onAnswered();
     let live = true;
-    void desktop.runner.status().then((s) => live && setOpen(s.state === "unpaired" || s.state === "revoked"));
+    desktop.runner.status().then(
+      (s) => {
+        if (!live) return;
+        if (s.state === "unpaired" || s.state === "revoked") setOpen(true);
+        else onAnswered();
+      },
+      () => live && onAnswered(),
+    );
     return () => {
       live = false;
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pair = async () => {
     setBusy(true);
@@ -41,12 +49,14 @@ export function DesktopRunnerPrompt() {
       setOpen(false);
       // Next: the agent CLIs it'll run.
       if (canSetUp) openMachineSetup();
+      onAnswered();
     }
     setBusy(false);
   };
   const later = () => {
     declineRunner();
     setOpen(false);
+    onAnswered();
   };
 
   return (

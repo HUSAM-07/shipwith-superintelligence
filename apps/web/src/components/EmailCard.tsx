@@ -4,7 +4,7 @@
 import type { Approval, ToolCall } from "@shipwith/core";
 import { EmailDraft } from "@/components/ui/email-draft-clean";
 import type { Entry } from "@/lib/api";
-import { actions } from "@/lib/store";
+import { actions, toast } from "@/lib/store";
 
 function args(c: ToolCall): { to?: string; subject?: string; body?: string; cc?: string } {
   try {
@@ -26,12 +26,24 @@ const nameFrom = (addr: string) =>
 export function EmailCard({ call, result, approval, agent }: { call: ToolCall; result?: Entry; approval?: Approval; agent: string }) {
   const a = args(call);
   const to = (a.to ?? "").split(",")[0].trim();
-  const declined = !!result && /rejected|denied|expired|not executed/i.test(result.text);
+  const pending = approval?.status === "pending";
+  // The result has the last word; until it's in, what the approval became.
+  const declined = result ? /rejected|denied|expired|not executed/i.test(result.text) : !!approval && !pending && approval.status !== "approved";
+  const settled = !!result || (!!approval && !pending);
+  /** The card moves on only if the server says this answer is what happened. */
+  const answer = async (a: "approve" | "reject") => {
+    if (!approval || !pending) throw new Error("not waiting for an answer");
+    const r = await actions.decide(approval, a).catch((err: Error) => {
+      toast(`Couldn't send your answer: ${err.message}`, "err");
+      throw err;
+    });
+    if (r.status !== (a === "approve" ? "approved" : "rejected")) throw new Error(r.status);
+  };
   return (
     <EmailDraft
       className="max-w-[520px]"
       reference="Gmail"
-      status={approval ? "Needs your approval" : declined ? "Not sent" : result ? "Sent" : "Waiting"}
+      status={pending ? "Needs your approval" : declined ? "Not sent" : settled ? "Sent" : "Waiting"}
       account={a.subject ?? "(no subject)"}
       amount=""
       agent={agent}
@@ -41,11 +53,11 @@ export function EmailCard({ call, result, approval, agent }: { call: ToolCall; r
       link={null}
       editable={false}
       undoable={false}
-      initialPhase={result ? (declined ? "discarded" : "sent") : "draft"}
+      initialPhase={settled ? (declined ? "discarded" : "sent") : "draft"}
       sendLabel="Approve & send"
       discardLabel="Don't send"
-      onSend={approval ? () => actions.decide(approval, "approve") : undefined}
-      onDiscard={approval ? () => void actions.decide(approval, "reject") : undefined}
+      onSend={() => answer("approve")}
+      onDiscard={() => answer("reject")}
     />
   );
 }

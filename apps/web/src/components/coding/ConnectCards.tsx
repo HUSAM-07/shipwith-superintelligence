@@ -37,7 +37,7 @@ export function CodeAndDeployCards({ only }: { only?: CodeCard } = {}) {
   const load = () => api.codingSetup().then(setSetup);
   useEffect(() => {
     load().catch(() => {});
-    return onCodingEvent((e) => e.type === "runners.updated" && load().catch(() => {}));
+    return onCodingEvent((e) => (e.type === "runners.updated" || e.type === "resynced") && load().catch(() => {}));
   }, []);
   const run = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);

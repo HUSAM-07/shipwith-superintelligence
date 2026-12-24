@@ -82,7 +82,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
       .exchange(code!, takeAppSignInVerifier())
       .then((r) => {
         setToken(r.token);
-        navigate(safeNext(h.get("next")) ?? (r.created ? "/app/connect" : "/app"), { replace: true });
+        navigate(safeNext(h.get("next")) ?? "/app", { replace: true });
       })
       .catch((e) => {
         setError(e instanceof ApiError ? MESSAGES[e.code] ?? MESSAGES.failed : "Couldn't reach the server.");
@@ -118,8 +118,8 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
           ? await api.signup({ ...form, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
           : await api.login({ email: form.email, password: form.password });
       setToken(r.token);
-      // New accounts start by connecting an OpenRouter key; bots can't run without one.
-      navigate(safeNext(params.get("next")) ?? (mode === "signup" ? "/app/connect" : "/app"), { replace: true });
+      // A new account is asked to connect a model there; bots can't run without one.
+      navigate(safeNext(params.get("next")) ?? "/app", { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? MESSAGES[err.code] ?? err.detail ?? err.code : "Couldn't reach the server.");
     } finally {

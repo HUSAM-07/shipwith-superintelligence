@@ -3,7 +3,10 @@ import { useRef, useSyncExternalStore } from "react";
 import { toast as sonner } from "sonner";
 import type { Approval, Attachment, BotSummary, Group, MemoryItem, ModelSelection, Notification, Project, RunFailure, RunRecord, ServerEvent, Span, Task } from "@shipwith/core";
 import { getToastCategories } from "./notifyPrefs";
-import { api, getToken, type Board, type Entry, type Me, type PendingNote, type ProjectInput, type SupabaseStatus } from "./api";
+import { api, ApiError, type Board, type Entry, type Me, type PendingNote, type ProjectInput, type SupabaseStatus } from "./api";
+import { claimSession } from "./session";
+import { createSocket, type SocketState } from "./socket";
+import { restoreUnsent, saveOutbox, type Outbox, type OutboxItem } from "./unsent";
 
 export interface Activity {
   step: string;
@@ -15,7 +18,14 @@ export interface State {
   me: Me | null;
   bots: Record<string, BotSummary>;
   messages: Record<string, Entry[]>;
+  /** Tool calls waiting for you. */
   approvals: Approval[];
+  /** Answers on their way to the server, or that didn't get there, by approval id. */
+  decisions: Record<string, Decision | undefined>;
+  /** Approvals decided while this page was open, as the server settled them, by id. */
+  settled: Record<string, Approval>;
+  /** Your messages the server hasn't confirmed, by bot id. */
+  outbox: Outbox;
   runs: Record<string, RunRecord>;
   activity: Record<string, Activity | undefined>;
   /** The reply a bot's agent is writing, so far, by bot id; replaced by the finished message. */
@@ -43,6 +53,12 @@ export interface State {
   hiddenModels: string[];
   /** Role failovers in a bot's current run, for the run status row. */
   failovers: Record<string, RunFailover[]>;
+}
+
+export interface Decision {
+  phase: "deciding" | "failed";
+  answer: "approve" | "reject";
+  error?: string;
 }
 
 /** A run moved off a link that failed (a usage limit, a sign-out) onto the next link of its role. */
@@ -79,6 +95,9 @@ let state: State = {
   bots: {},
   messages: {},
   approvals: [],
+  decisions: {},
+  settled: {},
+  outbox: {},
   runs: {},
   activity: {},
   drafts: {},
@@ -101,7 +120,9 @@ let state: State = {
 
 const listeners = new Set<() => void>();
 function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
+  const was = state.outbox;
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
+  if (state.outbox !== was) saveOutbox(state.outbox);
   for (const l of listeners) l();
 }
 export const getState = () => state;
@@ -142,7 +163,7 @@ export function toast(text: string, tone?: "ok" | "err") {
 
 function upsertEntry(list: Entry[] | undefined, e: Entry): Entry[] | undefined {
   if (!list) return list;
-  const i = list.findIndex((x) => x.id === e.id || (x.id.startsWith("tmp_") && x.kind === "user" && e.kind === "user" && x.text === e.text));
+  const i = list.findIndex((x) => x.id === e.id);
   if (i >= 0) {
     const next = [...list];
     next[i] = e;
@@ -150,6 +171,15 @@ function upsertEntry(list: Entry[] | undefined, e: Entry): Entry[] | undefined {
   }
   return [...list, e];
 }
+
+/** The outbox without messages that turned out to have arrived (their entries carry the client id). */
+function confirmed(outbox: Outbox, botId: string, entries: Entry[]): Outbox {
+  const items = outbox[botId];
+  const arrived = new Set(entries.map((e) => e.wake?.clientId).filter(Boolean));
+  return items?.some((i) => arrived.has(i.id)) ? { ...outbox, [botId]: items.filter((i) => !arrived.has(i.id)) } : outbox;
+}
+
+const failure = (err: unknown) => (err instanceof ApiError ? err.message : "Couldn't reach shipwith.");
 
 /** Entries that arrived over the socket while the page was open (the chat blur-reveals these). */
 export const freshIds = new Set<string>();
@@ -303,6 +333,35 @@ export const board = {
   },
 };
 
+// ---------------------------------------------------------------- sending and deciding
+
+function setOutbox(botId: string, change: (items: OutboxItem[]) => OutboxItem[]) {
+  set((s) => ({ outbox: { ...s.outbox, [botId]: change(s.outbox[botId] ?? []) } }));
+}
+
+async function deliver(botId: string, item: OutboxItem, opts: { now?: boolean } = {}): Promise<void> {
+  try {
+    const r = await api.send(botId, item.text, item.id, item.attachments);
+    set((s) => ({
+      outbox: { ...s.outbox, [botId]: (s.outbox[botId] ?? []).filter((i) => i.id !== item.id) },
+      // Null: it had arrived, and was taken back or cleared since.
+      messages: r.entry && s.messages[botId] ? { ...s.messages, [botId]: upsertEntry(s.messages[botId], r.entry)! } : s.messages,
+    }));
+    if (opts.now && r.queued && r.runId) await api.cancelRun(botId, r.runId).catch((err) => toast(failure(err), "err"));
+  } catch (err) {
+    setOutbox(botId, (items) => items.map((i) => (i.id === item.id ? { ...i, status: "failed", error: failure(err) } : i)));
+  }
+}
+
+const deciding = new Map<string, Promise<Approval>>();
+
+function settle(a: Approval) {
+  set((s) => {
+    const { [a.id]: _done, ...decisions } = s.decisions;
+    return { approvals: s.approvals.filter((x) => x.id !== a.id), decisions, settled: { ...s.settled, [a.id]: a } };
+  });
+}
+
 // ---------------------------------------------------------------- actions
 
 export const actions = {
@@ -323,17 +382,18 @@ export const actions = {
     if (run && ["queued", "running", "waiting_approval"].includes(run.status)) await api.cancelRun(botId, run.id).catch((err) => toast((err as Error).message, "err"));
   },
   async boot() {
+    if (!claimSession()) return new Promise<never>(() => {}); // the page is reloading for another account
     // Projects first: loading them turns any old sidebar sections into projects before bots are read.
     const projects = await api.projects();
     const [me, bots, approvals, groups] = await Promise.all([api.me(), api.bots(), api.approvals(), api.groups()]);
-    set({ me, bots: Object.fromEntries(bots.map((b) => [b.id, b])), approvals, groups, projects });
+    set({ me, bots: Object.fromEntries(bots.map((b) => [b.id, b])), approvals, groups, projects, outbox: restoreUnsent(me.id) });
     actions.loadSupabase();
     notes.load().catch(() => {});
-    connect();
+    socket.wake();
   },
   async loadMessages(botId: string) {
     const list = await api.messages(botId);
-    set((s) => ({ messages: { ...s.messages, [botId]: list } }));
+    set((s) => ({ messages: { ...s.messages, [botId]: list }, outbox: confirmed(s.outbox, botId, list) }));
   },
   /** The bot's latest run, for the chat header (live events keep it current after that). */
   async loadLatestRun(botId: string) {
@@ -348,41 +408,56 @@ export const actions = {
     set((s) => ({ messages: { ...s.messages, [botId]: [...older, ...(s.messages[botId] ?? [])] } }));
     return older.length;
   },
-  async send(botId: string, text: string, attachments: Attachment[] = []) {
-    const clientId = `c_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const tmp: Entry = {
-      id: `tmp_${clientId}`,
-      botId,
-      thread: "dm",
-      kind: "user",
-      role: "user",
-      text,
-      attachments: attachments.length ? attachments : null,
-      visible: true,
-      surface: "web",
-      createdAt: Date.now(),
-    };
-    set((s) => ({ messages: { ...s.messages, [botId]: [...(s.messages[botId] ?? []), tmp] } }));
-    try {
-      const r = await api.send(botId, text, clientId, attachments);
-      set((s) => ({ messages: { ...s.messages, [botId]: upsertEntry(s.messages[botId], r.entry) ?? [r.entry] } }));
-    } catch (err) {
-      set((s) => ({ messages: { ...s.messages, [botId]: (s.messages[botId] ?? []).filter((e) => e.id !== tmp.id) } }));
-      toast(`Couldn't send: ${(err as Error).message}`, "err");
-    }
+  /** Sends a message; it shows as on its way until the server has it. `now`: if an agent is mid-run, stop that run so it reads this at once. */
+  send(botId: string, text: string, attachments: Attachment[] = [], opts: { now?: boolean } = {}) {
+    const item: OutboxItem = { id: `c_${crypto.randomUUID()}`, text, attachments, createdAt: Date.now(), status: "sending" };
+    setOutbox(botId, (items) => [...items, item]);
+    return deliver(botId, item, opts);
+  },
+  /** Sends a failed message again, as the same message: if the first try did arrive, nothing is sent twice. */
+  async resend(botId: string, id: string) {
+    const item = state.outbox[botId]?.find((i) => i.id === id && i.status === "failed");
+    if (!item) return;
+    const again: OutboxItem = { ...item, status: "sending", error: undefined };
+    setOutbox(botId, (items) => items.map((i) => (i.id === id ? again : i)));
+    await deliver(botId, again);
+  },
+  discard(botId: string, id: string) {
+    setOutbox(botId, (items) => items.filter((i) => i.id !== id || i.status === "sending"));
   },
   markRead(botId: string) {
     // Opening a chat also clears that bot's background notices (the server decides which).
     const notices = state.notifications.items.some((n) => n.botId === botId && !n.readAt && n.kind !== "approval");
     if (!state.bots[botId]?.unread && !notices) return;
     set((s) => ({ bots: { ...s.bots, [botId]: { ...s.bots[botId], unread: 0 } } }));
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "read", botId }));
-    else api.read(botId).catch(() => {});
+    if (!socket.send({ type: "read", botId })) api.read(botId).catch(() => {});
   },
-  async decide(a: Approval, decision: "approve" | "reject") {
-    const r = await api.decide(a.botId, a.id, decision);
-    set((s) => ({ approvals: s.approvals.filter((x) => x.id !== a.id) }));
-    toast(r.status === "approved" ? `Approved ${a.tool}` : r.status === "expired" ? "That approval had expired" : `Rejected ${a.tool}`, r.status === "approved" ? "ok" : undefined);
+  /** Answers an approval. What it became is the server's word: it may have expired, or been answered elsewhere. */
+  decide(a: Approval, answer: "approve" | "reject"): Promise<Approval> {
+    const going = deciding.get(a.id);
+    if (going) return going;
+    set((s) => ({ decisions: { ...s.decisions, [a.id]: { phase: "deciding", answer } } }));
+    const p = api
+      .decide(a.botId, a.id, answer)
+      .then(
+        (r) => {
+          settle(r);
+          const wanted = r.status === (answer === "approve" ? "approved" : "rejected");
+          toast(r.status === "expired" ? "That approval had expired" : `${wanted ? "" : "Already "}${r.status} ${a.tool}`.replace(/^./, (c) => c.toUpperCase()), r.status === "approved" ? "ok" : undefined);
+          return r;
+        },
+        (err) => {
+          // Decided meanwhile (another device, or the answer did arrive): that stands.
+          const done = state.settled[a.id];
+          if (done) return done;
+          const error = failure(err);
+          set((s) => ({ decisions: { ...s.decisions, [a.id]: { phase: "failed", answer, error } } }));
+          throw new Error(error);
+        },
+      )
+      .finally(() => deciding.delete(a.id));
+    deciding.set(a.id, p);
+    return p;
   },
   /** Rate a reply (null clears it): optimistic, rolled back if the server refuses. */
   async setFeedback(botId: string, entryId: string, value: "up" | "down" | null) {
@@ -476,16 +551,14 @@ export const notes = {
 // ---------------------------------------------------------------- realtime
 
 type CodingServerEvent = Extract<ServerEvent, { type: "coding.updated" | "coding.event" | "runners.updated" | "task.updated" | "task.activity" }>;
-const codingListeners = new Set<(e: CodingServerEvent) => void>();
+/** `resynced`: the socket is back after a gap, so load again what you show. */
+type CodingViewEvent = CodingServerEvent | { type: "resynced" };
+const codingListeners = new Set<(e: CodingViewEvent) => void>();
 /** Coding-agent events (task stages, agent activity, runners) for whichever views are open. */
-export function onCodingEvent(fn: (e: CodingServerEvent) => void): () => void {
+export function onCodingEvent(fn: (e: CodingViewEvent) => void): () => void {
   codingListeners.add(fn);
   return () => void codingListeners.delete(fn);
 }
-
-let ws: WebSocket | null = null;
-let retry = 0;
-let pingTimer: ReturnType<typeof setInterval> | undefined;
 
 function handle(e: ServerEvent) {
   switch (e.type) {
@@ -495,6 +568,7 @@ function handle(e: ServerEvent) {
       if ((e.entry.kind === "assistant" && !streamed) || e.entry.kind === "tool_call") freshIds.add(e.entry.id);
       set((s) => ({
         messages: s.messages[e.botId] ? { ...s.messages, [e.botId]: upsertEntry(s.messages[e.botId], e.entry)! } : s.messages,
+        outbox: confirmed(s.outbox, e.botId, [e.entry]),
         activity: e.entry.role === "assistant" && !e.entry.toolCalls ? { ...s.activity, [e.botId]: undefined } : s.activity,
         drafts: e.entry.kind === "assistant" ? { ...s.drafts, [e.botId]: undefined } : s.drafts,
       }));
@@ -524,10 +598,10 @@ function handle(e: ServerEvent) {
       break;
     }
     case "approval.requested":
-      set((s) => ({ approvals: [e.approval, ...s.approvals.filter((a) => a.id !== e.approval.id)] }));
+      if (!state.settled[e.approval.id]) set((s) => ({ approvals: [e.approval, ...s.approvals.filter((a) => a.id !== e.approval.id)] }));
       break;
     case "approval.resolved":
-      set((s) => ({ approvals: s.approvals.filter((a) => a.id !== e.approval.id) }));
+      settle(e.approval);
       break;
     case "bot.updated":
       set((s) => ({ bots: s.bots[e.bot.id] || "handle" in e.bot ? { ...s.bots, [e.bot.id]: { ...(s.bots[e.bot.id] ?? {}), ...e.bot } as BotSummary } : s.bots }));
@@ -601,65 +675,84 @@ function handle(e: ServerEvent) {
   }
 }
 
-function connect() {
-  const token = getToken();
-  if (!token || ws || connecting) return;
-  connecting = true;
+/** Chats on screen (a settings page may cover them): what a resync loads again. */
+const openChats = new Map<string, number>();
+export function watchChat(id: string): () => void {
+  openChats.set(id, (openChats.get(id) ?? 0) + 1);
+  return () => {
+    const n = openChats.get(id)! - 1;
+    if (n) openChats.set(id, n);
+    else openChats.delete(id);
+  };
+}
+
+/** The first sync follows straight after boot; later ones follow a gap. */
+let synced = false;
+
+/** The newest page over what's loaded: older pages stay if the two meet, so scrolling back isn't undone. */
+function withOlder(loaded: Entry[] | undefined, page: Entry[]): Entry[] {
+  const first = page[0]?.seq;
+  if (!loaded || first == null || !loaded.some((e) => page.some((p) => p.id === e.id))) return page;
+  return [...loaded.filter((e) => e.seq != null && e.seq < first), ...page];
+}
+
+/** Reloads what events may have been missed for. Chats not on screen are dropped, and load when opened. */
+async function resync() {
+  const open = [...openChats.keys()];
+  const isGroup = (id: string) => state.groups.some((g) => g.id === id);
+  const chats = open.filter((id) => state.bots[id]);
+  const [bots, approvals, groups, projects, messages, groupMessages, runs] = await Promise.all([
+    api.bots(),
+    api.approvals(),
+    api.groups(),
+    api.projects(),
+    Promise.all(chats.map(async (id) => [id, await api.messages(id)] as const)),
+    Promise.all(open.filter(isGroup).map(async (id) => [id, await api.groupMessages(id)] as const)),
+    Promise.all(chats.map(async (id) => [id, (await api.runs(id, 1))[0]] as const)),
+    notes.load(),
+  ]);
+  set((s) => ({
+    bots: Object.fromEntries(bots.map((b) => [b.id, b])),
+    approvals: approvals.filter((a) => !s.settled[a.id]),
+    groups,
+    projects,
+    messages: Object.fromEntries(messages.map(([id, page]) => [id, withOlder(s.messages[id], page)])),
+    groupMessages: Object.fromEntries(groupMessages),
+    outbox: messages.reduce((o, [id, list]) => confirmed(o, id, list), s.outbox),
+    runs: Object.fromEntries(runs.filter(([, run]) => run)),
+    // A half-written reply may have been finished during the gap; the next draft event brings a live one back.
+    drafts: {},
+    activity: {},
+  }));
+  for (const id of chats) void actions.loadNotes(id);
+  if (!synced) return void (synced = true);
+  for (const id of Object.keys(state.boards)) refreshBoard(id, 0);
+  for (const fn of codingListeners) fn({ type: "resynced" });
+}
+
+const socket = createSocket({
   // The token stays in a header: trade it for a 30-second, single-use ticket for the socket URL.
-  api
-    .socketTicket()
-    .then(({ ticket }) => open(ticket))
-    .catch(() => scheduleReconnect())
-    .finally(() => (connecting = false));
-}
+  url: async () => {
+    const { ticket } = await api.socketTicket();
+    return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/realtime?ticket=${encodeURIComponent(ticket)}&client=web`;
+  },
+  sync: resync,
+  onEvent: handle,
+  onState: (s: SocketState) => {
+    const connected = s === "live";
+    if (connected !== state.connected) set({ connected });
+  },
+});
 
-let connecting = false;
-
-function open(ticket: string) {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  const sock = new WebSocket(`${proto}://${location.host}/api/realtime?ticket=${encodeURIComponent(ticket)}&client=web`);
-  ws = sock;
-  sock.onopen = () => {
-    retry = 0;
-    set({ connected: true });
-    pingTimer = setInterval(() => sock.readyState === WebSocket.OPEN && sock.send('{"type":"ping"}'), 25_000);
+/** Back online, or back on this tab: reconnect now, or check that the connection survived. */
+export function watchConnection(): () => void {
+  // Before boot there is nothing to keep live.
+  const wake = () => void (state.me && socket.wake());
+  const onVisible = () => document.visibilityState === "visible" && wake();
+  window.addEventListener("online", wake);
+  document.addEventListener("visibilitychange", onVisible);
+  return () => {
+    window.removeEventListener("online", wake);
+    document.removeEventListener("visibilitychange", onVisible);
   };
-  sock.onmessage = (m) => {
-    try {
-      handle(JSON.parse(m.data));
-    } catch {
-      // ignore malformed frames
-    }
-  };
-  sock.onclose = () => {
-    clearInterval(pingTimer);
-    ws = null;
-    set({ connected: false });
-    scheduleReconnect();
-  };
-}
-
-function scheduleReconnect() {
-  if (!getToken()) return;
-  {
-    const delay = Math.min(15_000, 500 * 2 ** retry++);
-    setTimeout(async () => {
-      connect();
-      // Resync anything missed while offline.
-      try {
-        const [bots, approvals, projects] = await Promise.all([api.bots(), api.approvals(), api.projects()]);
-        set({ bots: Object.fromEntries(bots.map((b) => [b.id, b])), approvals, projects });
-        notes.load().catch(() => {});
-        for (const id of Object.keys(state.boards)) refreshBoard(id, 0);
-        for (const id of Object.keys(state.messages)) actions.loadMessages(id).catch(() => {});
-      } catch {
-        // still offline
-      }
-    }, delay);
-  }
-}
-
-export function disconnect() {
-  ws?.close();
-  ws = null;
 }

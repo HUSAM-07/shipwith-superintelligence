@@ -243,7 +243,7 @@ export interface TranscriptEntry {
   /** Whether the user saw this as a message (vs. background activity). */
   visible: boolean;
   /** For user entries: wake metadata used to build the <wake> envelope. */
-  wake?: { kind: WakeKind; surface: Surface; at: number; author?: string } | null;
+  wake?: { kind: WakeKind; surface: Surface; at: number; author?: string; /** The sender's own id for the message: how an app knows its message arrived. */ clientId?: string } | null;
   /** Images (and later other files) attached to a user message. */
   attachments?: Attachment[] | null;
   /** Structured result a tool returned for the UI (e.g. a migration card's final state). */

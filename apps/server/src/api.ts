@@ -998,7 +998,7 @@ api.post("/bots/:id/messages", async (c) => {
     surface,
     author: c.get("account").email,
     replyTo: { kind: surface === "cli" ? "cli" : "web" },
-    dedupeKey: b.clientId ? `client:${b.clientId}` : undefined,
+    clientId: typeof b.clientId === "string" ? b.clientId.slice(0, 100) || undefined : undefined,
   });
   return c.json(res, 202);
 });
