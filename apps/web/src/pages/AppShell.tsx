@@ -15,6 +15,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useMediaQuery, XL } from "../lib/useMediaQuery";
 import { NewProjectDialog } from "../components/NewProjectDialog";
+import { ConfirmHost } from "../components/Confirm";
+import { OfflineBanner } from "../components/OfflineBanner";
 import { Thinking } from "../components/ui";
 import { morphSpring } from "../lib/motion";
 import { api, ApiError, getToken } from "../lib/api";
@@ -36,10 +38,11 @@ const TaskPage = lazyPart(() => import("../components/coding/task/TaskPage").the
 const ContextPage = lazyPart(() => import("./ContextPage").then((m) => m.ContextPage));
 const TracePage = lazyPart(() => import("./TracePage").then((m) => m.TracePage));
 const QueuePage = lazyPart(() => import("./QueuePage").then((m) => m.QueuePage));
+const FilesPage = lazyPart(() => import("./FilesPage").then((m) => m.FilesPage));
 const SettingsModal = lazyPart(() => import("../components/settings/SettingsModal").then((m) => m.SettingsModal), { overlay: true });
 const ConnectOnboarding = lazyPart(() => import("../components/connect/ConnectOnboarding").then((m) => m.ConnectOnboarding), { overlay: true });
 
-function BotRoute({ panelOpen, setPanelOpen, onStartGroup }: { panelOpen: boolean; setPanelOpen: (v: boolean) => void; onStartGroup: (botIds: string[]) => void }) {
+function BotRoute({ covered, panelOpen, setPanelOpen, onStartGroup }: { covered: boolean; panelOpen: boolean; setPanelOpen: (v: boolean) => void; onStartGroup: (botIds: string[]) => void }) {
   const { id = "" } = useParams();
   const bot = useStore((s) => s.bots[id]);
   const location = useLocation();
@@ -49,10 +52,11 @@ function BotRoute({ panelOpen, setPanelOpen, onStartGroup }: { panelOpen: boolea
     if ((location.state as { edit?: boolean } | null)?.edit) setPanelOpen(true);
   }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!bot) return <Navigate to="/app" replace />;
-  const panel = <BotPanel bot={bot} onClose={() => setPanelOpen(false)} initialTab={(location.state as { edit?: boolean } | null)?.edit ? "Profile" : "Overview"} />;
+  // Keyed: another agent's half-edited profile or open tab must not carry over.
+  const panel = <BotPanel key={bot.id} bot={bot} onClose={() => setPanelOpen(false)} initialTab={(location.state as { edit?: boolean } | null)?.edit ? "Profile" : "Overview"} />;
   return (
     <>
-      <ChatView bot={bot} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen(!panelOpen)} onStartGroup={() => onStartGroup([bot.id])} />
+      <ChatView bot={bot} covered={covered || (panelOpen && !docked)} panelOpen={panelOpen} onTogglePanel={() => setPanelOpen(!panelOpen)} onStartGroup={() => onStartGroup([bot.id])} />
       {docked ? (
         // Wide screens: docked beside the chat, flush with one hairline.
         <AnimatePresence>
@@ -215,9 +219,10 @@ export function AppShell() {
       <PhoneSidebarButton />
       {/* `*:min-w-0` lets every page shrink below its content's width instead of overflowing on phones. */}
       <SidebarInset className="relative min-h-0 min-w-0 flex-row *:min-w-0">
+        <OfflineBanner />
         <Routes location={background}>
           <Route index element={<Home />} />
-          <Route path="bot/:id" element={<BotRoute panelOpen={panelOpen} setPanelOpen={setPanelOpen} onStartGroup={setNewGroup} />} />
+          <Route path="bot/:id" element={<BotRoute covered={inSettings} panelOpen={panelOpen} setPanelOpen={setPanelOpen} onStartGroup={setNewGroup} />} />
           <Route path="bot/:id/run/:runId" element={<TracePage />} />
           <Route path="bot/:id/context" element={<ContextPage />} />
           <Route path="group/:id" element={<GroupPage />} />
@@ -229,6 +234,8 @@ export function AppShell() {
           <Route path="inbox" element={<InboxPage />} />
           <Route path="computer" element={<ComputerPage />} />
           <Route path="queue" element={<QueuePage />} />
+          <Route path="files" element={<FilesPage onNewProject={() => setNewProject(true)} />} />
+          <Route path="files/:folder" element={<FilesPage onNewProject={() => setNewProject(true)} />} />
           <Route path="skills" element={<SkillsPage />} />
           <Route path="connect" element={<Navigate to={`/app/settings/marketplace${location.search}`} replace state={{ fromApp: location.key !== "default" }} />} />
           <Route path="connect/openrouter" element={<OpenRouterCallbackPage />} />
@@ -244,6 +251,7 @@ export function AppShell() {
       {desktop && <MachineSetupSheet />}
       {/* One question at a time: this Mac, then its CLIs, then a model. */}
       <ConnectOnboarding hold={inSettings || !macAnswered || settingUp} />
+      <ConfirmHost />
       {inSettings && <SettingsModal section={section} sub={rawApp ?? null} onClose={closeSettings} />}
     </SidebarProvider>
     </TooltipProvider>

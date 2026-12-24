@@ -1,4 +1,5 @@
 // Test fixtures: an in-memory HarnessStore and a scripted LLM.
+import { askText } from "../src/ask";
 import type { ChatRequest, ChatResult, LLM } from "../src/llm/openrouter";
 import type { HarnessStore, NewEntry } from "../src/harness/harness";
 import type { Computer, ToolRuntime } from "../src/harness/tools";
@@ -228,6 +229,10 @@ export function runtime(store: MemoryStore, computer = new FakeComputer()): Tool
     computer,
     async sendToUser(text) {
       sent.push(text);
+      return { delivered: ["web"] };
+    },
+    async askUser(ask) {
+      sent.push(askText(ask));
       return { delivered: ["web"] };
     },
     async memorySearch() {

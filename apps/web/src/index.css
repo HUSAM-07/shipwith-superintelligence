@@ -1846,6 +1846,68 @@
   --_lane: var(--muted);
 }
 
+:root .aui-root.aui-fbkc {
+  --aui-fbkc-try: var(--brand);
+  --aui-fbkc-try-soft: var(--running-subtle);
+  --aui-fbkc-try-ring: color-mix(in oklab, var(--brand) 32%, transparent);
+  --aui-fbkc-fail: var(--warning);
+  --aui-fbkc-fail-soft: var(--warning-subtle);
+  --aui-fbkc-fail-block: color-mix(in oklab, var(--warning) 50%, transparent);
+  --aui-fbkc-fail-wire: color-mix(in oklab, var(--warning) 60%, transparent);
+  --aui-fbkc-ok: var(--success);
+  --aui-fbkc-ok-soft: var(--success-subtle);
+  --aui-fbkc-ok-block: color-mix(in oklab, var(--success) 60%, transparent);
+  --aui-fbkc-node: var(--card);
+  --aui-fbkc-canvas: var(--card);
+  --aui-fbkc-grid: var(--border-faint);
+}
+:root .aui-root.aui-dcc {
+  --_amber: var(--warning);
+  --_amber-soft: var(--warning-subtle);
+  --_bg: var(--card);
+  --_frame: var(--muted);
+  --_frame-ring: inset 0 0 0 1px var(--border);
+}
+:root .aui-root.aui-mem {
+  --_wash: var(--accent);
+  --_on: var(--brand);
+  --_tag-bg: var(--muted);
+  --_tag-fg: var(--muted-foreground);
+  --_lift: var(--accent);
+  --_track: var(--secondary);
+  --_knob: var(--card);
+  min-width: 0;
+  max-width: none;
+}
+/* A metric's title isn't something to press, so it isn't orange. */
+:root .aui-root.aui-cs {
+  --aui-accent: var(--foreground);
+  max-width: none;
+}
+:root .aui-root.aui-cp {
+  max-width: none;
+}
+
+/* The classic style (data-aui-style="classic" on <html>): a grey tray holding white cards, and
+   roomier type. Only sizes change; the colours stay the ones above. */
+:root[data-aui-style="classic"] .aui-root {
+  --aui-text: 13.5px;
+  --aui-control-text: 13.5px;
+  --aui-radius-sm: 6px;
+  --aui-radius: 10px;
+  --aui-radius-md: 10px;
+  --aui-radius-card: 16px;
+  --aui-radius-lg: 14px;
+  --aui-radius-xl: 20px;
+  --aui-control-h: 36px;
+  --aui-control-h-sm: 30px;
+  --aui-control-h-lg: 40px;
+  --aui-control-px: 12px;
+  --aui-card-pad: 22px 20px;
+  --aui-stack: 20px;
+  --aui-tray-ring: 0 0 0 4px var(--aui-tray);
+}
+
 /* ---------------------------------------------------------------- terminal previews
    Terminal Animation (components/ui/terminal-animation.tsx, from cult-ui). A terminal reads as a
    terminal in either theme, so these don't change with data-theme: a near-black window whose

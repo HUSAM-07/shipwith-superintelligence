@@ -1,4 +1,4 @@
-import { Activity, Bell, Check, Cpu, Hash, Plus, Settings, Sparkles, Storefront, Users } from "@/components/icons";
+import { Activity, Bell, Check, Cpu, Hash, Plus, Settings, Sparkles, Storefront, Users, Folder } from "@/components/icons";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
@@ -160,6 +160,7 @@ export function CommandPalette({ open, onClose, onNewBot }: { open: boolean; onC
     { id: "new", label: "New bot", sub: "create", icon: <Plus size={16} />, run: onNewBot },
     { id: "queue", label: "Queue", sub: "waiting work", icon: <Activity size={16} />, run: () => navigate("/app/queue") },
     { id: "inbox", label: "Notifications", sub: "inbox", icon: <Bell size={16} />, run: () => navigate("/app/inbox") },
+    { id: "files", label: "Files", sub: "what you've uploaded", icon: <Folder size={16} />, run: () => navigate("/app/files") },
     { id: "computer", label: "Computer", sub: "files and terminal", icon: <Cpu size={16} />, run: () => navigate("/app/computer") },
     { id: "skills", label: "Skills & memory", sub: "", icon: <Sparkles size={16} />, run: () => navigate("/app/skills") },
     { id: "connect", label: "Marketplace", sub: "connect apps, hire teammates", icon: <Storefront size={16} />, run: () => navigate("/app/settings/marketplace", { state: { fromApp: true } }) },

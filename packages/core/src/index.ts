@@ -25,6 +25,7 @@ export * from "./contextmap";
 export * from "./adapters";
 export * from "./coding";
 export * from "./widgets";
+export * from "./ask";
 export * from "./runner-protocol";
 export * from "./spec-edit";
 export * from "./sidebar";

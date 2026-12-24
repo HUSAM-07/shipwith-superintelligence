@@ -40,11 +40,14 @@ JavaScript to open the app: 588 KB to 459 KB gzip (landing page 329 to 277). Pre
       that fails. Icons ship without two unused weights. Only the app shell is precached.
 
 ## Phase 4: UX states
-- [ ] One `useAsync` / `useAction`: loading, error with Retry, ready; no silent failures or double submits.
+- [x] `useLoad` / `useAction` (`lib/async.ts`): loading, error with Retry, ready; no silent failures or double submits.
 - [x] Consistency pass over every screen (light, dark, phone): one page title, pill buttons, the agent's own face
       everywhere, springs from `lib/motion.ts`, reduced motion, group chat scrolling, labelled sign-in fields.
-- [ ] Offline banner, panel keyed by agent, unread only when visible, confirm before revoke and delete.
-- [ ] The user's attached components (waiting for them).
+- [x] Offline banner, panel keyed by agent, unread only when visible, confirm before revoke and delete.
+- [x] agentsUI in the classic style: Decision Card (`ask_user`), Fallback Chain, Memory Panel, Change Summary,
+      Comments Panel, and the Files screens. When each shows: `docs/DESIGN.md` §4. Library issues:
+      `docs/agents-ui-feedback.md`.
+- [x] Files page: a folder per project; upload, find, rename, move, delete, use in a chat.
 
 ## Phase 5: names
 - [ ] Repo links to `HUSAM-07/shipwith-superintelligence` (old ones redirect today).

@@ -336,6 +336,7 @@ export class AccountHub extends DurableObject<Env> {
     await this.env.DB.batch([
       this.env.DB.prepare(`DELETE FROM tasks WHERE project_id = ? AND account_id = ?`).bind(projectId, accountId),
       this.env.DB.prepare(`UPDATE bots SET project_id = NULL WHERE project_id = ? AND account_id = ?`).bind(projectId, accountId),
+      this.env.DB.prepare(`UPDATE files SET project_id = NULL WHERE project_id = ? AND account_id = ?`).bind(projectId, accountId),
       this.env.DB.prepare(`DELETE FROM projects WHERE id = ? AND account_id = ?`).bind(projectId, accountId),
     ]);
     for (const t of running.results ?? []) {

@@ -6,6 +6,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { modelLabel, type BotSummary, type Project, type ProviderId, type Task } from "@shipwith/core";
 import { ServiceIcon } from "../components/Brand";
 import { DelegateBoard, hhmm, rateOf, usd } from "../components/DelegateBoard";
+import { confirmAction } from "../components/Confirm";
 import { Modal } from "../components/controls";
 import { EMOJIS } from "../components/NewProjectDialog";
 import { Avatar, Field, Segmented, timeAgo } from "../components/ui";
@@ -237,7 +238,8 @@ function TaskDrawer({ projectId, taskId, onClose }: { projectId: string; taskId:
           <button
             className="btn btn-ghost text-destructive"
             onClick={async () => {
-              if (task.status === "running" && !confirm("Stop the agent and delete this task?")) return;
+              const running = task.status === "running";
+              if (!(await confirmAction({ title: `Delete “${task.title}”?`, body: running ? "The agent stops working on it, and the task is gone for good." : "The task is gone for good.", action: running ? "Stop and delete" : "Delete task" }))) return;
               await board.deleteTask(projectId, task.id);
               onClose();
             }}
@@ -336,7 +338,7 @@ function Settings({ project }: { project: Project }) {
   const [form, setForm] = useState(initial);
   useEffect(() => setForm(initial()), [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
-    await board.updateProject(project.id, {
+    const saved = await board.updateProject(project.id, {
       name: form.name.trim() || project.name,
       emoji: form.emoji,
       description: form.description,
@@ -344,12 +346,16 @@ function Settings({ project }: { project: Project }) {
       defaultProvider: form.defaultProvider,
       ...(supabase?.configured ? { supabaseRef: form.supabaseRef || null } : {}),
     });
-    toast("Saved", "ok");
+    if (saved) toast("Saved", "ok");
   };
   const remove = async () => {
-    if (!confirm(`Delete ${project.name}? Its tasks are deleted and running ones stop. Its agents stay, without a project.`)) return;
-    await board.deleteProject(project.id);
-    navigate("/app");
+    if (!(await confirmAction({ title: `Delete ${project.name}?`, body: "Its tasks are deleted and running ones stop. Its agents and files stay, without a project.", action: "Delete project" }))) return;
+    try {
+      await board.deleteProject(project.id);
+      navigate("/app");
+    } catch (e) {
+      toast((e as Error).message, "err");
+    }
   };
   return (
     <div className="max-w-[560px] space-y-4">

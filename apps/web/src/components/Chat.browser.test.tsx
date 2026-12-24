@@ -172,3 +172,49 @@ it("another tab signing in as someone else, or out, reloads this one with nothin
   expect(go).toHaveBeenLastCalledWith("/login");
   stop();
 });
+
+const question = (id = "call_ask"): Entry[] => {
+  const args = { question: "Which host?", options: [{ title: "Cloudflare", recommended: true }, { title: "Vercel", summary: "What you use now" }] };
+  return [
+    entry({ text: "Set up hosting" }),
+    entry({ kind: "tool_call", role: "assistant", toolCalls: [{ id, type: "function", function: { name: "ask_user", arguments: JSON.stringify(args) } }] }),
+    entry({ kind: "tool_result", role: "tool", toolCallId: id, text: "Asked.", data: { kind: "ask", ...args } }),
+  ];
+};
+
+it("an agent's question shows its options over the composer, and picking one answers it", async () => {
+  server.get("/api/bots/:id/messages", question());
+  const screen = await chat();
+  await expect.element(screen.getByRole("option", { name: /Cloudflare/ })).toBeInTheDocument();
+  server.post("/api/bots/:id/messages", (r) => ({ entry: entry({ text: (r.body as { text: string }).text }) }));
+  const sent = server.next("POST", "/api/bots/:id/messages");
+  await screen.getByRole("option", { name: /Vercel/ }).click();
+  expect((await sent).body).toMatchObject({ text: "Vercel" });
+  await expect.element(screen.getByRole("option", { name: /Cloudflare/ })).not.toBeInTheDocument();
+});
+
+it("a question you already answered doesn't come back", async () => {
+  server.get("/api/bots/:id/messages", [...question(), entry({ text: "Neither, use Fly" })]);
+  const screen = await chat();
+  await expect.element(screen.getByText("Neither, use Fly")).toBeInTheDocument();
+  await expect.element(screen.getByText("Which host?")).toBeInTheDocument();
+  expect(screen.getByRole("option").elements()).toHaveLength(0);
+});
+
+it("an unread chat stays unread while something covers it", async () => {
+  bot = { ...bot, unread: 2 };
+  actions.upsertBot(bot);
+  server.post("/api/bots/:id/read", { ok: true });
+  const view = (covered: boolean) => (
+    <MemoryRouter>
+      <TooltipProvider>
+        <ChatView bot={bot} covered={covered} panelOpen={false} onTogglePanel={() => {}} onStartGroup={() => {}} />
+      </TooltipProvider>
+    </MemoryRouter>
+  );
+  const screen = await render(view(true));
+  await expect.element(screen.getByText("Say hello to Duck")).toBeInTheDocument();
+  expect(getState().bots[bot.id].unread).toBe(2);
+  await screen.rerender(view(false));
+  await expect.poll(() => getState().bots[bot.id].unread).toBe(0);
+});

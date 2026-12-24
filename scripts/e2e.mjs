@@ -1214,6 +1214,30 @@ async function main() {
   ok(mem.some((m) => m.scope === "core" && m.content.includes("short answers")), "memory_write stored a core memory");
   ok(events.some((e) => e.type === "memory.written"), "memory write is visible in realtime");
 
+  {
+    console.log("a question with choices");
+    await say(primary.id, "which host should we use?");
+    await waitIdle(primary.id, "question run");
+    const asked = (await api("GET", `/api/bots/${primary.id}/messages?limit=20`)).json;
+    const question = asked.find((e) => e.data?.kind === "ask");
+    ok(question?.data.options.length === 3 && question.data.options[0].recommended, "ask_user stored the question and its options");
+    ok((await api("GET", `/api/bots/${primary.id}/runs?limit=1`)).json[0].status === "completed", "the run ended there instead of waiting");
+    await say(primary.id, "Vercel");
+    await waitIdle(primary.id, "answer run");
+
+    console.log("files");
+    const shelf = (await api("POST", "/api/projects", { name: "Shelf" })).json;
+    const up = await fetch(`${BASE}/api/uploads`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "text/csv", "x-file-name": "q4.csv", "x-project-id": shelf.id }, body: "a,b\n" });
+    const stored = await up.json();
+    const files = async () => (await api("GET", "/api/files")).json.files;
+    ok(up.ok && (await files()).find((f) => f.id === stored.id)?.projectId === shelf.id, "an upload is listed under its project");
+    await api("PATCH", `/api/files/${stored.id}`, { name: "q4-final.csv", projectId: null });
+    const moved = (await files()).find((f) => f.id === stored.id);
+    ok(moved.name === "q4-final.csv" && moved.projectId === null, "renamed and taken out of the project");
+    await api("DELETE", `/api/files/${stored.id}`);
+    ok(!(await files()).some((f) => f.id === stored.id) && !(await fetch(new URL(stored.url, BASE))).ok, "deleted, and its link stops working");
+  }
+
   console.log("tool search + routines");
   await say(primary.id, "remind me about standup on weekdays");
   await waitIdle(primary.id, "routine run");

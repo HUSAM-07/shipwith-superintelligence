@@ -277,8 +277,8 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
   const badges = hint || !!drag;
 
   return (
-    <section className="@container overflow-hidden rounded-2xl bg-background shadow-card">
-      <header className="flex items-center gap-2.5 border-b border-border px-5 py-4">
+    <section className="@container rounded-[20px] bg-muted p-1">
+      <header className="flex items-center gap-2.5 px-4 pt-3 pb-2.5">
         <Sparkle size={15} id="delegate-spark" />
         <h2 className="text-[16px] font-medium tracking-[-0.015em]">Delegate</h2>
         <div className="relative min-w-0 flex-1 overflow-hidden">
@@ -300,11 +300,11 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
       </header>
 
       {/* Side by side once the board itself is wide enough, whatever the viewport. */}
-      <div className="grid gap-5 p-4 @2xl:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
+      <div className="grid gap-5 rounded-2xl bg-card p-3 shadow-card @2xl:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
         {/* Unassigned */}
         <div
           data-drop="unassigned"
-          className={`flex min-h-[220px] flex-col rounded-xl bg-card p-2 transition-shadow duration-200 ${drag?.chip && over === "unassigned" ? "inset-ring-[1.5px] inset-ring-running/40" : ""}`}
+          className={`flex min-h-[220px] flex-col rounded-xl bg-muted p-2 transition-shadow duration-200 ${drag?.chip && over === "unassigned" ? "inset-ring-[1.5px] inset-ring-running/40" : ""}`}
         >
           <div className="flex items-center gap-2 px-2 pt-1.5 pb-2.5 text-[15px] text-muted-foreground">
             Unassigned

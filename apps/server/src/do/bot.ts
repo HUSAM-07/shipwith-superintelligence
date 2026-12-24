@@ -27,6 +27,10 @@ import {
   PlanHandoff,
   runPlan,
   safeJsonParse,
+  askText,
+  messageToUser,
+  type AskData,
+  type RunWeek,
   selectBatch,
   advanceRun,
   amendRun,
@@ -112,6 +116,16 @@ export interface WakeInput {
   meta?: Record<string, unknown>;
 }
 
+
+const WEEK_MS = 7 * 86_400_000;
+/** What a row's tool calls said to the person, if anything. */
+const saidToUser = (toolCalls: string): string | null => {
+  for (const c of JSON.parse(toolCalls) as ToolCall[]) {
+    const text = messageToUser(c);
+    if (text) return text;
+  }
+  return null;
+};
 
 type TranscriptRow = {
   seq: number;
@@ -316,8 +330,7 @@ export class BotAgent extends DurableObject<Env> {
     const attention = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM approvals WHERE status = 'pending'`).one().n;
     let lastText = last?.text ?? "";
     if (last && !lastText && last.tool_calls) {
-      const send = (JSON.parse(last.tool_calls) as ToolCall[]).find((c) => c.function.name === "send_to_user");
-      if (send) lastText = String(safeJsonParse<{ text?: string }>(send.function.arguments, {}).text ?? "");
+      lastText = saidToUser(last.tool_calls) ?? "";
     }
     return {
       status: this.status(),
@@ -433,8 +446,8 @@ export class BotAgent extends DurableObject<Env> {
     for (const r of rows) {
       if (r.text?.trim() && r.visible) return r.text.trim();
       if (r.tool_calls) {
-        const send = (JSON.parse(r.tool_calls) as ToolCall[]).find((c) => c.function.name === "send_to_user");
-        if (send) return String(safeJsonParse<{ text?: string }>(send.function.arguments, {}).text ?? "") || null;
+        const said = saidToUser(r.tool_calls);
+        if (said) return said;
       }
     }
     return null;
@@ -943,6 +956,32 @@ export class BotAgent extends DurableObject<Env> {
       .map((r) => JSON.parse(r.data) as RunRecord);
   }
 
+  /** What the agent did in the last seven days and the seven before, for the overview's comparison. */
+  async weeks(now = Date.now()): Promise<{ current: RunWeek; previous: RunWeek }> {
+    const week = (from: number, to: number): RunWeek => {
+      const r = this.sql
+        .exec<Record<string, number>>(
+          `SELECT COALESCE(SUM(status = 'completed'), 0) AS finished, COALESCE(SUM(status = 'failed'), 0) AS failed,
+             COALESCE(SUM(json_extract(data, '$.usage.cost')), 0) AS cost,
+             COALESCE(SUM(MAX(0, json_extract(data, '$.endedAt') - started_at)), 0) AS ms
+           FROM runs WHERE started_at >= ? AND started_at < ? AND status IN ('completed', 'failed')`,
+          from,
+          to,
+        )
+        .one();
+      return { finished: r.finished, failed: r.failed, cost: r.cost, ms: r.ms };
+    };
+    return { current: week(now - WEEK_MS, now + 1), previous: week(now - 2 * WEEK_MS, now - WEEK_MS) };
+  }
+
+  /** Every file a person sent this agent, for the Files page's first look at an older account. */
+  async sentFiles(): Promise<{ attachment: Attachment; at: number }[]> {
+    return this.sql
+      .exec<{ attachments: string; created_at: number }>(`SELECT attachments, created_at FROM transcript WHERE kind = 'user' AND attachments IS NOT NULL ORDER BY created_at`)
+      .toArray()
+      .flatMap((r) => (JSON.parse(r.attachments) as Attachment[]).map((attachment) => ({ attachment, at: r.created_at })));
+  }
+
   async cancelRun(runId: string): Promise<RunRecord> {
     const before = this.getRunSync(runId);
     if (isTerminalRun(before.status)) return before;
@@ -1115,7 +1154,10 @@ export class BotAgent extends DurableObject<Env> {
         return { link, llm: withEffort(r.llm, r.model, link.options?.find((o) => o.id === "effort")?.value), fast };
       },
       onFailover: (move) => {
-        this.emitNow({ type: "run.step", botId: run.botId, runId: run.id, step: "failover", detail: move.failure.message, failover: move });
+        // Kept on the run, so its receipt can still say what happened after it ends.
+        const moved = this.amendRun(run.id, (r) => ({ failovers: [...(r.failovers ?? []), { ...move, at: Date.now() }] }));
+        this.emitNow({ type: "run.status", botId: run.botId, run: moved });
+        this.emitNow({ type: "run.step", botId: run.botId, runId: run.id, step: "failover", detail: move.failure.message });
         if (roleRun) this.track(recordCooldowns(env, roleRun.newCooldowns()));
       },
     });
@@ -1468,6 +1510,19 @@ export class BotAgent extends DurableObject<Env> {
         }
         return deliverProactive(self.env, cfg, text, urgency, { thread: fresh.thread, replyTo: fresh.replyTo ?? null, humanInitiated: fresh.primaryKind === "user_message" });
       },
+      // Asked in the chat with you, where the card is. A board task or a group has nobody to answer it.
+      ...(run.thread === "dm" && run.primaryKind !== "task"
+        ? {
+            async askUser(ask: AskData) {
+              const fresh = self.getRunSync(run.id);
+              const text = askText(ask);
+              if (isUnattended(fresh.primaryKind)) {
+                self.notify({ kind: "message", category: "needs_you", title: `${cfg.name} has a question`, body: ask.question, data: { runId: run.id, urgency: "normal" } });
+              }
+              return deliverProactive(self.env, cfg, text, "normal", { thread: fresh.thread, replyTo: fresh.replyTo ?? null, humanInitiated: fresh.primaryKind === "user_message" });
+            },
+          }
+        : {}),
       async memorySearch(query, limit) {
         const local = self.memoriesSync();
         const shared = await self.env.DB.prepare(`SELECT id, content, tags, bot_id, created_at FROM shared_memory WHERE account_id = ? ORDER BY created_at DESC LIMIT 500`)
@@ -1653,6 +1708,12 @@ export class BotAgent extends DurableObject<Env> {
     // Memory writes are always visible (a lesson from the reference design's critics).
     this.emitNow({ type: "memory.written", botId: cfg.id, item });
     return item;
+  }
+
+  /** Rewords a memory in place: it keeps its id, its place and its tags. */
+  async updateMemory(mid: string, content: string): Promise<MemoryItem | null> {
+    this.sql.exec(`UPDATE memory SET content = ? WHERE id = ?`, content, mid);
+    return this.memoriesSync().find((m) => m.id === mid) ?? null;
   }
 
   async deleteMemory(mid: string): Promise<boolean> {

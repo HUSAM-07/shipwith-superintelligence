@@ -5,7 +5,11 @@ import { avatarColor, describeCron, isValidCron, parseAvatar, type ApiProviderId
 import { AvatarEditor, type AvatarValue } from "./avatar/AvatarEditor";
 import { BotOverview } from "./BotOverview";
 import { speak } from "./chat/MessageActions";
+import { MemoryPanel } from "@/components/agents-ui/components/memory-panel/memory-panel";
+import { confirmAction } from "./Confirm";
+import { LoadError } from "./LoadError";
 import { api } from "../lib/api";
+import { useAction, useLoad } from "../lib/async";
 import { PROVIDER_MENU, recommendedFor } from "../lib/models";
 import { actions, toast, useStore } from "../lib/store";
 import { Toggle } from "./controls";
@@ -337,53 +341,80 @@ function Advanced({ bot }: { bot: BotSummary }) {
   );
 }
 
+const SCOPES: Record<"core" | "long", string> = { core: "Core", long: "Long-term" };
+const scopeOf = (category: string): "core" | "long" => (category === SCOPES.core ? "core" : "long");
+const day = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
 function Memory({ bot }: { bot: BotSummary }) {
-  const [items, setItems] = useState<MemoryItem[] | null>(null);
-  const [draft, setDraft] = useState("");
-  const [scope, setScope] = useState<"core" | "long">("core");
+  const list = useLoad(() => api.memory(bot.id), [bot.id]);
   const lastMemory = useStore((s) => s.lastMemory);
-  const load = () => api.memory(bot.id).then(setItems);
+  /** What you wrote that the server didn't take, so it isn't lost. */
+  const [unsaved, setUnsaved] = useState<{ text: string; category: string } | null>(null);
+  const { busy, run } = useAction();
   useEffect(() => {
-    load();
-  }, [bot.id, lastMemory?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const add = async () => {
-    if (!draft.trim()) return;
-    await api.addMemory(bot.id, { scope, content: draft.trim() });
-    setDraft("");
-    load();
+    if (lastMemory) void list.reload();
+  }, [lastMemory?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** The panel already shows the change; a refusal says so and brings back what the server has. */
+  const save = (change: () => Promise<unknown>) =>
+    change().catch((e) => {
+      toast(`Couldn't change its memory: ${(e as Error).message}`, "err");
+      void list.reload();
+    });
+  const add = async (m: { id: string; text: string; category: string }) => {
+    list.set((all) => [...all, { id: m.id, scope: scopeOf(m.category), content: m.text, tags: [], createdAt: Date.now() }]);
+    try {
+      const saved = await api.addMemory(bot.id, { scope: scopeOf(m.category), content: m.text });
+      list.set((all) => all.map((x) => (x.id === m.id ? saved : x)));
+      return true;
+    } catch {
+      list.set((all) => all.filter((x) => x.id !== m.id));
+      setUnsaved({ text: m.text, category: m.category });
+      return false;
+    }
   };
-  const grouped = { core: items?.filter((m) => m.scope === "core") ?? [], long: items?.filter((m) => m.scope === "long") ?? [] };
+
+  if (!list.data) return list.error ? <LoadError what="its memory" error={list.error} onRetry={list.reload} /> : <div className="h-64 animate-pulse rounded-2xl bg-muted" />;
   return (
-    <div className="space-y-5">
-      <p className="text-[12.5px] text-muted-foreground">Everything the bot remembers, in the open. Core memory is in every prompt; long-term memory is searched when relevant. Shared memory lives under Skills &amp; memory.</p>
-      {(["core", "long"] as const).map((s) => (
-        <div key={s}>
-          <div className="section-label mb-2 pl-1">{s === "core" ? "Core" : "Long-term"} · {grouped[s].length}</div>
-          <div className="space-y-1.5">
-            {grouped[s].map((m) => (
-              <div key={m.id} className="group flex items-start gap-2 rounded-2xl bg-card shadow-card px-3 py-2.5 text-[13px]">
-                <span className="flex-1">{m.content}</span>
-                <button className="-m-2 flex size-8 shrink-0 items-center justify-center rounded-full opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={async () => { await api.deleteMemory(bot.id, m.id); load(); }} aria-label="Forget">
-                  <Trash2 size={13} className="text-muted-foreground hover:text-destructive" />
-                </button>
-              </div>
-            ))}
-            {items && grouped[s].length === 0 && <div className="text-[12.5px] text-muted-foreground">Nothing yet.</div>}
-          </div>
-        </div>
-      ))}
-      <div className="space-y-2 border-t border-border pt-4">
-        <textarea className="input min-h-20 text-[13px]" placeholder="Teach it something…" value={draft} onChange={(e) => setDraft(e.target.value)} />
-        <div className="flex gap-2">
-          <select className="input w-auto" value={scope} onChange={(e) => setScope(e.target.value as "core" | "long")}>
-            <option value="core">Core</option>
-            <option value="long">Long-term</option>
-          </select>
-          <button className="btn btn-primary flex-1" onClick={add}>
-            <Plus size={14} /> Remember
+    <div className="space-y-4">
+      <MemoryPanel
+        key={bot.id}
+        title="What it remembers"
+        memories={list.data.filter((m) => m.scope !== "shared").map((m) => ({ id: m.id, text: m.content, category: SCOPES[m.scope === "core" ? "core" : "long"], date: day(m.createdAt) }))}
+        categories={[SCOPES.core, SCOPES.long]}
+        maxHeight={420}
+        labels={{ placeholder: "Teach it something…", empty: "Nothing yet. It saves what it learns, or teach it something below.", newCategory: "Kind of memory" }}
+        onChange={() => {}} // controlled: the handlers below change the list
+        onAdd={(m) => void add(m)}
+        onEdit={(id, text) => {
+          list.set((all) => all.map((m) => (m.id === id ? { ...m, content: text } : m)));
+          void save(() => api.updateMemory(bot.id, id, text));
+        }}
+        onForget={(id) => {
+          list.set((all) => all.filter((m) => m.id !== id));
+          void save(() => api.deleteMemory(bot.id, id));
+        }}
+        onRestore={(m) => void add(m)}
+      />
+      {unsaved && (
+        <div role="alert" className="flex items-start gap-2 rounded-xl bg-destructive-subtle px-3 py-2.5 text-[12.5px]">
+          <span className="min-w-0 flex-1">
+            Not saved: “{unsaved.text}”
+          </span>
+          <button
+            type="button"
+            className="shrink-0 font-medium"
+            disabled={busy}
+            onClick={() => run(async () => (await add({ ...unsaved, id: crypto.randomUUID() })) && setUnsaved(null))}
+          >
+            Try again
+          </button>
+          <button type="button" className="shrink-0 text-muted-foreground" onClick={() => setUnsaved(null)}>
+            Dismiss
           </button>
         </div>
-      </div>
+      )}
+      <p className="px-1 text-[12.5px] text-muted-foreground">Core memory is in every prompt; long-term memory is searched when relevant. What every agent shares is under Skills &amp; memory.</p>
     </div>
   );
 }
@@ -396,18 +427,18 @@ const PRESETS = [
 ];
 
 function Routines({ bot }: { bot: BotSummary }) {
-  const [list, setList] = useState<Routine[] | null>(null);
+  const { data: list, error, reload: load } = useLoad<Routine[]>(() => api.routines(bot.id), [bot.id]);
+  const { busy, run } = useAction();
   const [form, setForm] = useState({ name: "", cron: "0 9 * * 1-5", prompt: "" });
   const [adding, setAdding] = useState(false);
   const runs = useStore((s) => s.runs[bot.id]);
-  const load = () => api.routines(bot.id).then(setList);
   useEffect(() => {
-    load();
-  }, [bot.id, runs?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (runs) void load(); // a run may have added or moved one
+  }, [runs?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const valid = isValidCron(form.cron);
   const add = async () => {
     if (!form.name.trim() || !valid) return;
-    await api.addRoutine(bot.id, { ...form, tz: bot.timezone });
+    if (!(await run(() => api.addRoutine(bot.id, { ...form, tz: bot.timezone })))) return;
     setForm({ name: "", cron: "0 9 * * 1-5", prompt: "" });
     setAdding(false);
     load();
@@ -415,11 +446,12 @@ function Routines({ bot }: { bot: BotSummary }) {
   return (
     <div className="space-y-3">
       <p className="text-[12.5px] text-muted-foreground">Routines wake {bot.name} on a schedule, even when you're offline. Bots can also schedule their own.</p>
+      {!list && error && <LoadError what="its routines" error={error} onRetry={load} />}
       {list?.map((r) => (
         <div key={r.id} className="rounded-2xl bg-card shadow-card p-3">
           <div className="flex items-center gap-2">
             <span className="flex-1 truncate text-[13.5px] font-medium">{r.name}</span>
-            <Toggle checked={r.enabled} onChange={async () => { await api.updateRoutine(bot.id, r.id, { enabled: !r.enabled }); load(); }} ariaLabel={`${r.name} enabled`} />
+            <Toggle checked={r.enabled} onChange={async () => { await run(() => api.updateRoutine(bot.id, r.id, { enabled: !r.enabled })); void load(); }} ariaLabel={`${r.name} enabled`} />
           </div>
           <div className="mt-1 text-[12px] text-muted-foreground">
             {describeCron(r.cron)} · {r.tz}
@@ -427,10 +459,10 @@ function Routines({ bot }: { bot: BotSummary }) {
           </div>
           {r.prompt && <p className="mt-2 line-clamp-3 text-[12.5px] text-foreground-2">{r.prompt}</p>}
           <div className="mt-2 flex gap-1">
-            <button className="btn btn-ghost h-8 px-2.5 text-[12.5px]" onClick={async () => { await api.runRoutine(bot.id, r.id); toast(`Running ${r.name}`); }}>
+            <button className="btn btn-ghost h-8 px-2.5 text-[12.5px]" disabled={busy} onClick={() => void run(() => api.runRoutine(bot.id, r.id), `Running ${r.name}`)}>
               <Play size={12} /> Run now
             </button>
-            <button className="btn btn-ghost h-8 px-2.5 text-[12.5px]" onClick={async () => { await api.deleteRoutine(bot.id, r.id); load(); }}>
+            <button className="btn btn-ghost h-8 px-2.5 text-[12.5px]" disabled={busy} onClick={async () => { if ((await confirmAction({ title: `Delete ${r.name}?`, body: `${bot.name} stops doing this on its schedule. To stop it for a while, switch it off instead.`, action: "Delete routine" })) && (await run(() => api.deleteRoutine(bot.id, r.id)))) void load(); }}>
               <Trash2 size={12} /> Delete
             </button>
           </div>
@@ -457,7 +489,7 @@ function Routines({ bot }: { bot: BotSummary }) {
           </Field>
           <div className="flex gap-2">
             <button className="btn btn-ghost flex-1" onClick={() => setAdding(false)}>Cancel</button>
-            <button className="btn btn-primary flex-1" disabled={!form.name.trim() || !valid} onClick={add}>Add routine</button>
+            <button className="btn btn-primary flex-1" disabled={!form.name.trim() || !valid || busy} onClick={add}>Add routine</button>
           </div>
         </div>
       ) : (
@@ -471,17 +503,18 @@ function Routines({ bot }: { bot: BotSummary }) {
 
 
 function Runs({ bot }: { bot: BotSummary }) {
-  const [runs, setRuns] = useState<RunRecord[] | null>(null);
+  const { data: runs, error, reload } = useLoad<RunRecord[]>(() => api.runs(bot.id), [bot.id]);
   const live = useStore((s) => s.runs[bot.id]);
   useEffect(() => {
-    api.runs(bot.id).then(setRuns);
-  }, [bot.id, live?.status]);
+    if (live) void reload();
+  }, [live?.id, live?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = (runs ?? []).reduce((n, r) => n + (r.usage?.cost ?? 0), 0);
   return (
     <div className="space-y-2">
       <p className="text-[12.5px] text-muted-foreground">
         Every wake is a durable run on <span className="font-medium text-foreground-2">{runs?.[0]?.engine ?? "the run engine"}</span>. Recent spend: ${total.toFixed(4)}.
       </p>
+      {!runs && error && <LoadError what="its runs" error={error} onRetry={reload} />}
       {runs?.map((r) => (
         <Link
           key={r.id}

@@ -4,6 +4,9 @@ import { Monitor, Moon, Sun } from "@/components/icons";
 import { useEffect, useState, type ReactNode } from "react";
 import type { NotificationCategory } from "@shipwith/core";
 import { Toggle } from "../controls";
+import { confirmAction } from "../Confirm";
+import { LoadError } from "../LoadError";
+import { useAction, useLoad } from "../../lib/async";
 import { CopyField, TerminalCard } from "../connect/cards";
 import { api, ApiError, type Me } from "../../lib/api";
 import { actions, toast, useStore } from "../../lib/store";
@@ -260,28 +263,34 @@ const KIND_LABEL: Record<string, string> = { web: "Browser sign-in", cli: "CLI s
 
 /** Sign-ins, API tokens and runners: every credential for this account, each revocable on its own. */
 function Credentials() {
-  const [tokens, setTokens] = useState<TokenRow[] | null>(null);
-  const [runners, setRunners] = useState<Awaited<ReturnType<typeof api.runners>> | null>(null);
-  const load = () => {
-    api.tokens().then(setTokens, () => setTokens([]));
-    api.runners().then(setRunners, () => setRunners([]));
+  const tokens = useLoad(() => api.tokens(), []);
+  const runners = useLoad(() => api.runners(), []);
+  const { busy, run } = useAction();
+  const removeRunner = async (r: { id: string; name: string }) => {
+    if (!(await confirmAction({ title: `Remove ${r.name}?`, body: "Agents that use this machine's models or tools stop being able to. To use it again, pair it again from that machine.", action: "Remove runner" }))) return;
+    if (await run(() => api.forgetRunner(r.id), `Removed ${r.name}`)) void runners.reload();
   };
-  useEffect(load, []);
+  const revoke = async (t: TokenRow) => {
+    if (!(await confirmAction({ title: `Revoke ${t.label || KIND_LABEL[t.kind] || t.kind}?`, body: "Whatever uses it is signed out right away. If it's the browser you're in now, that's you.", action: "Revoke" }))) return;
+    if (await run(() => api.revokeToken(t.id), "Revoked")) void tokens.reload();
+  };
   const ago = (t: number | null) => (t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—");
   return (
     <>
       <Group title="Runners" footer="Machines running shipwith for Mac or `npx shipwith runner`. Removing one revokes its credential and disconnects it.">
-        {runners?.length === 0 && <div className="px-4 py-3.5 text-[13px] text-muted-foreground">No runners yet.</div>}
-        {runners?.map((r) => (
+        {runners.error && <LoadError what="your runners" error={runners.error} onRetry={runners.reload} />}
+        {runners.data?.length === 0 && <div className="px-4 py-3.5 text-[13px] text-muted-foreground">No runners yet.</div>}
+        {runners.data?.map((r) => (
           <Row key={r.id} label={<span className="flex items-center gap-2"><span className={cn("h-2 w-2 rounded-full", r.connected ? "bg-success" : "bg-tertiary")} />{r.name}</span>} hint={`${r.platform} · ${r.connected ? "connected" : `last seen ${ago(r.lastSeen)}`}`}>
-            <button className="btn btn-ghost h-8 text-[13px] text-destructive" onClick={async () => { await api.forgetRunner(r.id); toast(`Removed ${r.name}`); load(); }}>Remove</button>
+            <button className="btn btn-ghost h-8 text-[13px] text-destructive" disabled={busy} onClick={() => void removeRunner(r)}>Remove</button>
           </Row>
         ))}
       </Group>
       <Group title="Sign-ins and tokens" footer="Revoke anything you don't recognise. Revoking the browser sign-in you're using signs you out.">
-        {tokens?.map((t) => (
+        {tokens.error && <LoadError what="your sign-ins" error={tokens.error} onRetry={tokens.reload} />}
+        {tokens.data?.map((t) => (
           <Row key={t.id} label={t.label || KIND_LABEL[t.kind] || t.kind} hint={`${KIND_LABEL[t.kind] ?? t.kind} · created ${ago(t.createdAt)}${t.expiresAt ? ` · expires ${ago(t.expiresAt)}` : " · never expires"}`}>
-            <button className="btn btn-ghost h-8 text-[13px] text-destructive" onClick={async () => { await api.revokeToken(t.id); toast("Revoked"); load(); }}>Revoke</button>
+            <button className="btn btn-ghost h-8 text-[13px] text-destructive" disabled={busy} onClick={() => void revoke(t)}>Revoke</button>
           </Row>
         ))}
       </Group>

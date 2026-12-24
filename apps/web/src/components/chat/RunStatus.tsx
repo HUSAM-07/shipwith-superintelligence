@@ -3,23 +3,21 @@
 // for its next step, each with Now (interrupt) and ×. Stop is the header's. Our own build of the behaviour
 // AffectUI's Agent Steering describes (a Pro component, so nothing is copied). A message sent
 // while the agent works joins the run at its next step (the server queues it). When the run's role
-// fails over (a usage limit, a sign-out), a line says where the work continued.
+// fails over (a usage limit, a sign-out), the chain shows where the work continued.
 import { formatElapsed, isRunActive, runLine, type BotSummary } from "@shipwith/core";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { ArrowRight, X, Zap } from "@/components/icons";
+import { X, Zap } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { peekModels, useConnections } from "../../lib/connections";
-import { actions, useStore, type RunFailover } from "../../lib/store";
-import { failoverNotice } from "./RunStatus.logic";
+import { actions, useStore } from "../../lib/store";
+import { RunChain } from "./RunChain";
 import { Avatar, Thinking } from "../ui";
 
 export function RunStatus({ bot }: { bot: BotSummary }) {
   const run = useStore((s) => s.runs[bot.id]);
   const activity = useStore((s) => s.activity[bot.id]);
   const notes = useStore((s) => s.notes[bot.id]) ?? [];
-  const failovers = (useStore((s) => s.failovers[bot.id]) ?? []).filter((f) => f.runId === run?.id);
   const line = runLine(run, activity, bot.status);
   const [, tick] = useState(0);
 
@@ -45,7 +43,7 @@ export function RunStatus({ bot }: { bot: BotSummary }) {
           {timing && <span className="text-[12px] text-muted-foreground tabular-nums">{timing}</span>}
         </span>
       </div>
-      {failovers.length > 0 && <Failovers failovers={failovers} />}
+      {run && <RunChain run={run} />}
       {notes.length > 0 && (
         <div className="ml-8 space-y-1.5">
           <div className="flex items-center gap-1.5 section-label">
@@ -73,20 +71,5 @@ export function RunStatus({ bot }: { bot: BotSummary }) {
         </div>
       )}
     </motion.section>
-  );
-}
-
-/** "Hit Claude · work's 5-hour limit · continued on OpenRouter · Sonnet 5.5", one line per failover. */
-function Failovers({ failovers }: { failovers: RunFailover[] }) {
-  const { connections } = useConnections();
-  return (
-    <ul className="ml-8 space-y-1">
-      {failovers.map((f) => (
-        <li key={f.at} className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
-          <ArrowRight size={13} className="shrink-0 text-flare" />
-          {failoverNotice(f, connections ?? [], (id) => peekModels(id).data)}
-        </li>
-      ))}
-    </ul>
   );
 }

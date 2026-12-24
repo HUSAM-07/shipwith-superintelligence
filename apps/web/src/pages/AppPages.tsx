@@ -3,6 +3,9 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { MemoryItem, Skill } from "@shipwith/core";
 import { ApprovalCard, Composer, type Mention } from "../components/Chat";
+import { confirmAction } from "../components/Confirm";
+import { LoadError } from "../components/LoadError";
+import { useAction, useLoad } from "../lib/async";
 import { FilePreview } from "../components/files/FilePreview";
 import { NotificationPanel } from "../components/NotificationCenter";
 import { Markdown } from "../components/Markdown";
@@ -117,10 +120,14 @@ export function GroupPage() {
           aria-label="Delete group chat"
           title="Delete group chat"
           onClick={async () => {
-            if (!confirm(`Delete the group chat ${group.name}?`)) return;
-            await api.deleteGroup(group.id);
-            actions.setGroups(await api.groups());
-            navigate("/app");
+            if (!(await confirmAction({ title: `Delete ${group.name}?`, body: "The group chat and its messages are gone for good. The agents in it stay.", action: "Delete group chat" }))) return;
+            try {
+              await api.deleteGroup(group.id);
+              actions.setGroups(await api.groups());
+              navigate("/app");
+            } catch (e) {
+              toast((e as Error).message, "err");
+            }
           }}
         >
           <Trash2 size={16} />
@@ -319,15 +326,19 @@ export function ComputerPage() {
 // ---------------------------------------------------------------- skills & shared memory
 
 export function SkillsPage() {
-  const [skills, setSkills] = useState<Skill[] | null>(null);
-  const [shared, setShared] = useState<MemoryItem[] | null>(null);
+  const { data: skills, ...skillsLoad } = useLoad<Skill[]>(() => api.skills(), []);
+  const { data: shared, ...sharedLoad } = useLoad<MemoryItem[]>(() => api.sharedMemory(), []);
+  const { busy, run } = useAction();
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState<{ name: string; description: string; body: string } | null>(null);
-  const load = () => {
-    api.skills().then(setSkills);
-    api.sharedMemory().then(setShared);
+  const removeSkill = async (s: Skill) => {
+    if (!(await confirmAction({ title: `Delete ${s.name}?`, body: "Every agent on your account loses this playbook.", action: "Delete skill" }))) return;
+    if (await run(() => api.deleteSkill(s.id), `Deleted ${s.name}`)) void skillsLoad.reload();
   };
-  useEffect(load, []);
+  const forget = async (m: MemoryItem) => {
+    if (!(await confirmAction({ title: "Forget this for every agent?", body: `“${m.content.slice(0, 200)}”`, action: "Forget" }))) return;
+    if (await run(() => api.deleteShared(m.id))) void sharedLoad.reload();
+  };
   return (
     <div className="flex h-full flex-1 flex-col">
       <PageHeader title="Skills & memory" sub="Reusable playbooks and facts every bot on your account can use" icon={<Sparkles size={21} strokeWidth={2.2} />} actions={<button className="btn btn-primary h-8" onClick={() => setForm({ name: "", description: "", body: "" })}><Plus size={14} /> Skill</button>} />
@@ -339,12 +350,13 @@ export function SkillsPage() {
             <Field label="Instructions (Markdown)"><textarea className="input min-h-40 font-mono text-[12.5px]" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></Field>
             <div className="flex justify-end gap-2">
               <button className="btn btn-ghost" onClick={() => setForm(null)}>Cancel</button>
-              <button className="btn btn-primary" onClick={async () => { try { await api.addSkill(form); setForm(null); load(); } catch (e) { toast((e as Error).message, "err"); } }}>Save skill</button>
+              <button className="btn btn-primary" disabled={busy} onClick={async () => { if (await run(() => api.addSkill(form))) { setForm(null); void skillsLoad.reload(); } }}>{busy ? "Saving…" : "Save skill"}</button>
             </div>
           </div>
         )}
         <h2 className="section-label mb-2">Skills · {skills?.length ?? 0}</h2>
         <div className="space-y-2">
+          {!skills && skillsLoad.error && <LoadError what="your skills" error={skillsLoad.error} onRetry={skillsLoad.reload} />}
           {skills?.map((s) => (
             <div key={s.id} className="rounded-xl bg-card shadow-card overflow-hidden">
               <button className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => setOpen(open === s.id ? null : s.id)}>
@@ -358,7 +370,7 @@ export function SkillsPage() {
               {open === s.id && (
                 <div className="border-t border-border px-4 py-3">
                   <Markdown text={s.body} />
-                  <button className="btn btn-ghost mt-3 h-7 px-2 text-[12px] text-destructive" onClick={async () => { await api.deleteSkill(s.id); load(); }}><Trash2 size={12} /> Delete</button>
+                  <button className="btn btn-ghost mt-3 h-7 px-2 text-[12px] text-destructive" disabled={busy} onClick={() => void removeSkill(s)}><Trash2 size={12} /> Delete</button>
                 </div>
               )}
             </div>
@@ -367,10 +379,11 @@ export function SkillsPage() {
         </div>
         <h2 className="section-label mt-8 mb-2">Shared memory · {shared?.length ?? 0}</h2>
         <div className="space-y-1.5">
+          {!shared && sharedLoad.error && <LoadError what="shared memory" error={sharedLoad.error} onRetry={sharedLoad.reload} />}
           {shared?.map((m) => (
             <div key={m.id} className="group flex items-start gap-2 rounded-2xl bg-card shadow-card px-3 py-2.5 text-[13px]">
               <span className="flex-1">{m.content}</span>
-              <button className="-m-2 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 pointer-coarse:opacity-100" onClick={async () => { await api.deleteShared(m.id); load(); }} aria-label="Forget"><Trash2 size={13} /></button>
+              <button className="-m-2 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 pointer-coarse:opacity-100" disabled={busy} onClick={() => void forget(m)} aria-label="Forget"><Trash2 size={13} /></button>
             </div>
           ))}
           {shared?.length === 0 && <div className="text-sm text-muted-foreground">Facts every bot should know land here.</div>}
