@@ -98,7 +98,7 @@ function botSub(bot: BotSummary, detail?: string): string {
 /** Approvals or unread count. On desktop it steps aside on hover and focus for the row's ⋯ menu. */
 function BotCount({ bot }: { bot: BotSummary }) {
   const away = "md:group-hover/menu-item:opacity-0 md:group-focus-within/menu-item:opacity-0 md:group-has-data-[state=open]/menu-item:opacity-0";
-  if (bot.attention > 0) return <SidebarMenuBadge className={`orb-pulse rounded-full bg-primary text-primary-foreground ${away}`}>{bot.attention}</SidebarMenuBadge>;
+  if (bot.attention > 0) return <SidebarMenuBadge className={`orb-pulse rounded-full bg-primary text-primary-foreground! ${away}`}>{bot.attention}</SidebarMenuBadge>;
   if (bot.unread > 0) return <SidebarMenuBadge className={`rounded-full bg-secondary ${away}`} aria-label={`${bot.unread} unread`}>{bot.unread}</SidebarMenuBadge>;
   return null;
 }
@@ -444,7 +444,7 @@ export function Sidebar({ onNewGroup, onNewProject, onLogout }: { onNewGroup: ()
               <button type="button" className="flex h-8 w-fit items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground data-[state=open]:bg-sidebar-accent" aria-label={`Show: ${SIDEBAR_FILTERS.find((f) => f.id === filter)!.label}`}>
                 <SlidersHorizontal size={13} />
                 {SIDEBAR_FILTERS.find((f) => f.id === filter)!.label}
-                {filter === "all" && counts["needs-you"] > 0 && <span className="rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground tabular-nums">{counts["needs-you"]} need you</span>}
+                {filter === "all" && counts["needs-you"] > 0 && <span className="rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground tabular-nums">{counts["needs-you"]} {counts["needs-you"] === 1 ? "needs" : "need"} you</span>}
                 <ChevronDown size={12} />
               </button>
             </DropdownMenuTrigger>

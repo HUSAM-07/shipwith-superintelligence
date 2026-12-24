@@ -4,6 +4,7 @@ import { motion } from "motion/react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Logo, Wordmark } from "../components/ui";
 import { desktop } from "../lib/desktop";
+import { morphSpring } from "../lib/motion";
 
 export function DesktopWelcome() {
   const [params] = useSearchParams();
@@ -11,8 +12,8 @@ export function DesktopWelcome() {
   const q = params.get("next") ? `?${new URLSearchParams({ next: params.get("next")! })}` : "";
   return (
     <div className="flex min-h-full flex-col items-center justify-center bg-background px-6 pt-[var(--desktop-titlebar-inset,0px)] pb-10 text-center">
-      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", stiffness: 200, damping: 24 }} className="flex w-full max-w-[320px] flex-col items-center">
-        <motion.span initial={{ scale: 0.9, rotate: -8 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 260, damping: 16, delay: 0.05 }}>
+      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={morphSpring} className="flex w-full max-w-[320px] flex-col items-center">
+        <motion.span initial={{ scale: 0.9 }} animate={{ scale: 1 }} transition={{ ...morphSpring, delay: 0.05 }}>
           <Logo size={96} />
         </motion.span>
         <h1 className="mt-7 text-[34px] leading-none">

@@ -3,16 +3,23 @@
 // done), so you start with what needs you instead of whichever chat is first in the sidebar.
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { Approval, Notification, NotificationKind } from "@shipwith/core";
+import type { Approval, BotSummary, Notification, NotificationKind } from "@shipwith/core";
 import { AgentRecap, type RecapEvent } from "@/components/agents-ui/components/agent-recap/agent-recap";
 import { actions, notes, toast, useStore } from "../lib/store";
 import { toolVerb } from "./Chat";
+import { Avatar } from "./ui";
 
 type Source = { approval: Approval } | { note: Notification };
 
 const FAILED = new Set<NotificationKind>(["run.failed", "task.failed", "routine.failed", "coding.failed"]);
 const DONE = new Set<NotificationKind>(["message", "routine.done", "task.done", "coding.review", "coding.deployed"]);
 const HOUR = 3600_000;
+const face = (bot?: BotSummary) =>
+  bot && (
+    <span data-face="" className="flex">
+      <Avatar bot={bot} size={18} />
+    </span>
+  );
 
 /** What the recap shows: every pending approval, and the failures and results you haven't seen. */
 export function useRecap() {
@@ -32,6 +39,7 @@ export function useRecap() {
         kind: "needs",
         title: `${bots[a.botId]?.name ?? "A bot"} wants to ${toolVerb(a.tool)}`,
         detail: a.tool === "shell" ? String(a.args.command) : a.reason,
+        logo: face(bots[a.botId]),
         action: "Allow",
         doneLabel: "Allowed",
       });
@@ -42,7 +50,7 @@ export function useRecap() {
       if (!kind) continue;
       const id = `n:${n.id}`;
       sources.set(id, { note: n });
-      events.push({ id, at: n.createdAt, kind, title: n.title, detail: n.body || undefined, ...(kind === "failed" ? { action: "Open", doneLabel: "Opened" } : {}) });
+      events.push({ id, at: n.createdAt, kind, title: n.title, detail: n.body || undefined, logo: face(n.botId ? bots[n.botId] : undefined), ...(kind === "failed" ? { action: "Open", doneLabel: "Opened" } : {}) });
     }
     return { events, sources };
   }, [approvals, bots, items]);
@@ -84,7 +92,7 @@ export function RecapHome({ events, sources }: ReturnType<typeof useRecap>) {
   return (
     <div className="flex flex-1 justify-center overflow-y-auto px-4 pt-16 pb-10 md:pt-20">
       <div className="w-full max-w-[804px] space-y-3">
-        <AgentRecap events={shown} since={since} onAction={onAction} undoable={false} />
+        <AgentRecap events={shown} since={since} onAction={onAction} undoable={false} replay={500} />
         <p className="px-1 text-[13px] text-muted-foreground">
           Older and read notices are in{" "}
           <Link to="/app/inbox" className="text-foreground underline-offset-4 hover:underline">

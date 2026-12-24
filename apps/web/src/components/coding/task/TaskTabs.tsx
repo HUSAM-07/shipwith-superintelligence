@@ -20,14 +20,14 @@ const SEVERITY_TONE: Record<string, string> = { blocker: "bg-destructive-subtle 
 const STATUS_LABEL: Record<string, string> = { open: "Open", fixed: "Fixed", disputed: "Disputed", wontfix: "Won't fix" };
 
 function Pill({ tone, children }: { tone: string; children: React.ReactNode }) {
-  return <span className={`inline-flex h-5 items-center rounded-full px-2 text-[11.5px] font-semibold ${tone}`}>{children}</span>;
+  return <span className={`inline-flex h-5 items-center rounded-full px-2 text-[11.5px] font-medium ${tone}`}>{children}</span>;
 }
 
 function Section({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="space-y-2">
       <div className="flex items-center gap-2">
-        <h3 className="text-[13px] font-semibold text-foreground-2">{title}</h3>
+        <h3 className="text-[13px] font-medium text-foreground-2">{title}</h3>
         <span className="ml-auto">{aside}</span>
       </div>
       {children}
@@ -478,7 +478,7 @@ export function ActivityTab({ s, activity, outbox }: { s: TaskState; activity: T
       {turns.map((t) => (
         <section key={t.turnId} className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-            <span className={`font-semibold ${t.status === "failed" ? "text-destructive" : "text-foreground-2"}`}>{t.title}</span>
+            <span className={`font-medium ${t.status === "failed" ? "text-destructive" : "text-foreground-2"}`}>{t.title}</span>
             {t.label && <span className="text-muted-foreground">{t.label}</span>}
             {t.usage && (
               <span className="ml-auto text-muted-foreground tabular-nums">

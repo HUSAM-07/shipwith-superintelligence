@@ -1351,7 +1351,7 @@
 
 
   .rise {
-    animation: rise 0.5s var(--ease-spring) both;
+    animation: rise 0.4s var(--ease-out) both;
   }
   .spin {
     animation: spin 0.9s linear infinite;

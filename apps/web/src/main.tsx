@@ -1,3 +1,4 @@
+import { MotionConfig } from "motion/react";
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
@@ -55,25 +56,28 @@ if (!location.pathname.startsWith("/app")) {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <BrowserRouter>
-      <Suspense fallback={<div className="h-full bg-background" />}>
-        <Routes>
-          <Route path="/" element={<Landing />} />
-          <Route path="/login" element={<AuthPage mode="login" />} />
-          <Route path="/signup" element={<AuthPage mode="signup" />} />
-          <Route path="/welcome" element={<DesktopWelcome />} />
-          <Route path="/privacy" element={<PrivacyPage />} />
-          <Route path="/terms" element={<TermsPage />} />
-          <Route path="/brand" element={<BrandPage />} />
-          <Route path="/trace-demo" element={<TraceDemoPage />} />
-          <Route path="/context-demo" element={<ContextDemoPage />} />
-          {/* The Mac app's Google / Apple sign-in comes back here from the browser (shipwith://app/auth). */}
-          <Route path="/app/auth" element={<AuthPage mode="login" />} />
-          <Route path="/app/*" element={<AppShell />} />
-          <Route path="*" element={<Landing />} />
-        </Routes>
-      </Suspense>
-      <Toasts />
-    </BrowserRouter>
+    {/* Fades stay, movement goes, for people who ask their device for less of it. */}
+    <MotionConfig reducedMotion="user">
+      <BrowserRouter>
+        <Suspense fallback={<div className="h-full bg-background" />}>
+          <Routes>
+            <Route path="/" element={<Landing />} />
+            <Route path="/login" element={<AuthPage mode="login" />} />
+            <Route path="/signup" element={<AuthPage mode="signup" />} />
+            <Route path="/welcome" element={<DesktopWelcome />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/brand" element={<BrandPage />} />
+            <Route path="/trace-demo" element={<TraceDemoPage />} />
+            <Route path="/context-demo" element={<ContextDemoPage />} />
+            {/* The Mac app's Google / Apple sign-in comes back here from the browser (shipwith://app/auth). */}
+            <Route path="/app/auth" element={<AuthPage mode="login" />} />
+            <Route path="/app/*" element={<AppShell />} />
+            <Route path="*" element={<Landing />} />
+          </Routes>
+        </Suspense>
+        <Toasts />
+      </BrowserRouter>
+    </MotionConfig>
   </StrictMode>,
 );

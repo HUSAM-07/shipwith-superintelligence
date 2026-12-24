@@ -100,8 +100,8 @@ Rules:
 | --- | --- | --- |
 | `text-display-2xl` | 4.5rem / 1.1 / −0.03em | The landing hero |
 | `text-display-xl` | 3.25rem / 1.15 / −0.025em | Section heads |
-| `text-display-lg` | 2.25rem / 1.2 / −0.02em | Page titles |
-| `text-display-md` | 1.625rem / 1.25 | Card and section titles in the app |
+| `text-display-lg` | 2.25rem / 1.2 / −0.02em | Page titles outside the app |
+| `text-display-md` | 1.625rem / 1.25 | Page titles in the app |
 | body | 15px / 1.5 | App default |
 | `.eyebrow` | sans 13px, muted, as typed | Labels above headings (Cloudflare's small grey labels) |
 
@@ -224,7 +224,7 @@ context map, so ours stay our own designs.
 
 **Controls:**
 
-- **Buttons:** pills, as on cloudflare.com. `btn-primary` is the orange pill with near-black text,
+- **Buttons:** pills, as on cloudflare.com. `btn-primary` (and shadcn's default `Button`) is the orange pill with near-black text,
   for the one main action on a screen (`btn-brand` is the same). There's also a tone
   `btn-secondary`, a hairline `btn-outline` on the page colour, and `btn-ghost`. `btn-ink` is for
   buttons another brand fixes in black ("Continue with Apple"). Inline action buttons that use
@@ -282,9 +282,9 @@ Settings → Notifications (Needs you is on by default).
 
 - **Timing:** one easing (`--ease-out`, `cubic-bezier(0.22, 1, 0.36, 1)`) and three durations:
   150ms (hover, press, colour), 250ms (menus, chips appearing), 400ms (cards moving, sheets).
-- **Springs** are critically damped (`lib/motion.ts`), so things settle and don't bounce.
+- **Springs** come from `lib/motion.ts` and are critically damped, so things settle and don't bounce.
 - **Loops** pause offscreen: the landing page's iPhone scenes, marquees and spinners.
-- **Reduced motion:** under `prefers-reduced-motion`, animations stop and the scenes show their
+- **Reduced motion:** `MotionConfig` in `main.tsx` drops movement and keeps fades; CSS animations stop and the scenes show their
   finished frame.
 - **Dithers** are drawn with the dithercn engine in `apps/web/src/lib/dither` (vendored; the agent
   skill is in `.agents/skills/dithercn`). They are ink dots on paper (`--dither-ink`,
@@ -296,7 +296,7 @@ Settings → Notifications (Needs you is on by default).
 The theme follows the device (`prefers-color-scheme`) until the user picks light or dark, from
 the sidebar or footer toggle or /brand. The choice is stored as `shipwith.theme`, and
 `index.html` applies it before first paint, so there's no flash. The browser's `theme-color` is
-`#f7f7f4` in light mode and `#14120b` in dark.
+`#ffffff` in light mode and `#121212` in dark.
 
 ## 8. Logo
 

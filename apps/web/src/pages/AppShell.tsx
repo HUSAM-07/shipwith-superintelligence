@@ -193,7 +193,7 @@ export function AppShell() {
           <div className="flex flex-col items-center gap-4 text-center">
             <WifiOff size={22} className="text-muted-foreground" />
             <div>
-              <div className="text-[17px] font-semibold">Can't reach shipwith</div>
+              <div className="text-[17px] font-medium">Can't reach shipwith</div>
               <div className="mt-1 text-[14px] text-muted-foreground">Your bots keep working. This reconnects when you're back online.</div>
             </div>
             <button className="btn btn-glass h-10 px-5" onClick={() => window.dispatchEvent(new Event("shipwith:retry"))}>

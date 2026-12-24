@@ -76,7 +76,7 @@ export function QueuePage() {
 
   return (
     <div className="flex h-full flex-1 flex-col">
-      <PageHeader title="Queue" sub="The work waiting for your agents, and how fast it moves" icon={<Activity size={21} strokeWidth={2.2} />} />
+      <PageHeader width={960} title="Queue" sub="The work waiting for your agents, and how fast it moves" icon={<Activity size={21} strokeWidth={2.2} />} />
       <Page width={960}>
         {!view ? (
           <div className="py-16 text-center text-sm text-muted-foreground">{error || "Loading the queue…"}</div>
@@ -99,7 +99,7 @@ export function QueuePage() {
 
             <div className="grid gap-4 lg:grid-cols-2">
               <section className="rounded-xl bg-card p-4">
-                <h2 className="mb-2 text-[12px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
+                <h2 className="mb-2 section-label">
                   Waiting <span className="ml-1 tabular-nums text-foreground">{view.waiting.length}</span>
                 </h2>
                 {view.waiting.length === 0 ? (
@@ -118,7 +118,7 @@ export function QueuePage() {
               </section>
 
               <section className="rounded-xl bg-card p-4">
-                <h2 className="mb-2 text-[12px] font-medium tracking-[0.04em] text-muted-foreground uppercase">Agents</h2>
+                <h2 className="mb-2 section-label">Agents</h2>
                 <ul className="space-y-1.5">
                   {view.agents.map((a) => {
                     const bot = bots[a.botId];
@@ -148,19 +148,19 @@ export function QueuePage() {
                   <div className="flex items-center gap-2 rounded-lg bg-background px-3 py-2 ring-1 ring-border">
                     <Check size={14} weight="bold" className="text-success" />
                     <span className="text-[16px] font-medium tabular-nums">{view.done}</span>
-                    <span className="text-[11.5px] tracking-[0.04em] text-muted-foreground uppercase">Done today</span>
+                    <span className="section-label">Done today</span>
                   </div>
                   <div className="flex items-center gap-2 rounded-lg bg-background px-3 py-2 ring-1 ring-border">
                     <X size={14} weight="bold" className="text-destructive" />
                     <span className={`text-[16px] font-medium tabular-nums ${view.failed ? "text-destructive" : ""}`}>{view.failed}</span>
-                    <span className="text-[11.5px] tracking-[0.04em] text-muted-foreground uppercase">Failed today</span>
+                    <span className="section-label">Failed today</span>
                   </div>
                 </div>
               </section>
             </div>
 
             <section className="rounded-xl bg-card p-4">
-              <h2 className="mb-2 text-[12px] font-medium tracking-[0.04em] text-muted-foreground uppercase">Queue depth · last 30 minutes</h2>
+              <h2 className="mb-2 section-label">Queue depth · last 30 minutes</h2>
               <DepthChart values={view.depth} />
             </section>
           </div>
@@ -173,7 +173,7 @@ export function QueuePage() {
 function Stat({ label, value, of }: { label: string; value: string; of?: string }) {
   return (
     <div className="border-border px-4 py-3 not-last:border-b sm:not-last:border-b-0 max-sm:odd:border-r">
-      <dt className="text-[11.5px] tracking-[0.04em] text-muted-foreground uppercase">{label}</dt>
+      <dt className="section-label">{label}</dt>
       <dd className="mt-0.5 text-[22px] font-medium tabular-nums">
         {value}
         {of && <span className="text-[14px] text-muted-foreground">{of}</span>}

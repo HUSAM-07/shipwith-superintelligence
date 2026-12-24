@@ -6,6 +6,7 @@ import { Bot, Brain, ChevronRight, Sparkle, Clock, Database, Folder, Globe, Layo
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ServiceIcon as BrandIcon, Sparkle as GeminiMark } from "@/components/Brand";
+import { morphSpring } from "../lib/motion";
 
 export type TraceStatus = "live" | "done" | "failed";
 
@@ -162,6 +163,9 @@ function Pill({ status }: { status: Span["status"] | TraceStatus }) {
 const ROW = 34;
 const INDENT = 18;
 
+/** Where a bar's label goes: after the bar, or when that would run off the edge, inside a long bar and before a short one. */
+const labelAt = (start: number, end: number) => (end <= 70 ? { left: `${end}%` } : { right: `${100 - (end - start > 40 ? end : start)}%` });
+
 export function TraceWaterfall({ title, status, spans, now, className = "" }: { title: string; status: TraceStatus; spans: Span[]; now: number; className?: string }) {
   const live = status === "live";
   const runEnd = useMemo(() => Math.max(...spans.map((s) => s.endedAt ?? s.startedAt), 0), [spans]);
@@ -221,7 +225,7 @@ export function TraceWaterfall({ title, status, spans, now, className = "" }: { 
       {/* Header */}
       <div className="flex h-[44px] items-center gap-2 px-4">
         <Sparkle size={13} className="shrink-0 fill-current text-running" />
-        <span className="text-[13px] font-semibold text-foreground">Trace</span>
+        <span className="text-[13px] font-medium text-foreground">Trace</span>
         <span className="min-w-0 truncate text-[13px] text-muted-foreground">{title}</span>
         <span className="ml-auto shrink-0">
           <Pill status={status} />
@@ -243,7 +247,7 @@ export function TraceWaterfall({ title, status, spans, now, className = "" }: { 
           ).map(([label, value], i) => (
             <div key={label} className={`border-border px-3 sm:px-4 ${i % 3 ? "border-l" : ""} ${i === 3 ? "sm:border-l" : ""}`}>
               <div className="text-[11.5px] text-muted-foreground">{label}</div>
-              <Roll text={value} className={`mt-0.5 text-[15px] font-semibold ${label === "Errors" && totals.errors ? "text-destructive" : "text-foreground"}`} />
+              <Roll text={value} className={`mt-0.5 text-[15px] font-medium ${label === "Errors" && totals.errors ? "text-destructive" : "text-foreground"}`} />
             </div>
           ))}
         </div>
@@ -360,7 +364,7 @@ export function TraceWaterfall({ title, status, spans, now, className = "" }: { 
                           style={{ left: `${pct(n.start)}%`, width: `max(4px, ${pct(n.end) - pct(n.start)}%)` }}
                         />
                       )}
-                      <span className="absolute top-1/2 flex -translate-y-1/2 items-center gap-2 pl-2 text-[12px] whitespace-nowrap text-muted-foreground tabular-nums transition-[left] duration-300 ease-linear" style={{ left: `${pct(n.end)}%` }}>
+                      <span className="absolute top-1/2 flex -translate-y-1/2 items-center gap-2 px-2 text-[12px] whitespace-nowrap text-muted-foreground tabular-nums transition-[left] duration-300 ease-linear" style={labelAt(pct(n.start), pct(n.end))}>
                         {label}
                         {slowest?.span.id === s.id && <span className="rounded-sm bg-warning-subtle px-1.5 py-px text-[11px] font-medium text-warning">Slowest</span>}
                       </span>
@@ -408,7 +412,7 @@ function Detail({ node, t0, top, leftPct, onClose }: { node: Node; t0: number; t
       initial={{ opacity: 0, y: -6, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -4, scale: 0.98 }}
-      transition={{ type: "spring", stiffness: 420, damping: 32 }}
+      transition={morphSpring}
       className="tw-detail absolute z-10 w-[min(300px,calc(100vw-24px))] rounded-xl p-3"
       // Under the span's bar: the timeline column starts at max(--tw-name, 34%) and takes the rest.
       style={{ top, left: `clamp(8px, calc(max(var(--tw-name), 34%) + (100% - max(var(--tw-name), 34%)) * ${(leftPct / 100).toFixed(4)} - 12px), calc(100% - 308px))` }}
@@ -419,7 +423,7 @@ function Detail({ node, t0, top, leftPct, onClose }: { node: Node; t0: number; t
           <SpanIcon span={s} />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold text-foreground">{s.name}</div>
+          <div className="truncate text-[13px] font-medium text-foreground">{s.name}</div>
           <div className="truncate text-[11.5px] text-muted-foreground">
             {sub}
             {via ? ` · ${via}` : ""}
@@ -434,7 +438,7 @@ function Detail({ node, t0, top, leftPct, onClose }: { node: Node; t0: number; t
         {facts.map(([k, v]) => (
           <div key={k}>
             <div className="text-[10.5px] text-muted-foreground">{k}</div>
-            <div className="text-[13px] font-semibold text-foreground tabular-nums">{v}</div>
+            <div className="text-[13px] font-medium text-foreground tabular-nums">{v}</div>
           </div>
         ))}
       </div>

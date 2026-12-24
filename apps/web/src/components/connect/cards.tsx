@@ -63,7 +63,7 @@ export function GoogleCard() {
       <div className="flex items-center gap-3">
         <IntegrationTile name="google" size={44} />
         <div className="flex-1">
-          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Google</h2>
+          <h2 className="text-[17px] font-medium tracking-[-0.02em]">Google</h2>
           <p className="text-[12.5px] text-muted-foreground">{s.configured ? `${s.email}${services ? ` · ${services}` : ""}` : "Let your bots send email for you, and read and write Docs."}</p>
         </div>
         {s.configured && <span className="chip text-success"><Check size={12} /> connected</span>}
@@ -104,7 +104,7 @@ export function SupabaseCard() {
       <div className="flex items-center gap-3">
         <IntegrationTile name="supabase" size={44} />
         <div className="flex-1">
-          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Supabase</h2>
+          <h2 className="text-[17px] font-medium tracking-[-0.02em]">Supabase</h2>
           <p className="text-[12.5px] text-muted-foreground">
             {s?.configured ? `${s.projects?.length ?? 0} project${s.projects?.length === 1 ? "" : "s"}: ${(s.projects ?? []).map((p) => p.name).join(", ")}` : "Let your bots read your databases and run migrations you can watch live."}
           </p>
@@ -190,7 +190,7 @@ export function TelegramCard() {
             <div className="flex items-center gap-3">
               <IntegrationTile name="telegram" size={44} />
               <div className="flex-1">
-                <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Telegram</h2>
+                <h2 className="text-[17px] font-medium tracking-[-0.02em]">Telegram</h2>
                 <p className="text-[12.5px] text-muted-foreground">{info?.telegram.configured ? `Connected as @${info.telegram.username}` : "Chat with any bot from Telegram. Approvals arrive as buttons."}</p>
               </div>
               {info?.telegram.configured && <span className="chip text-success"><Check size={12} /> connected</span>}
@@ -232,7 +232,7 @@ export function SlackCard() {
             <div className="flex items-center gap-3">
               <IntegrationTile name="slack" size={44} />
               <div className="flex-1">
-                <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Slack</h2>
+                <h2 className="text-[17px] font-medium tracking-[-0.02em]">Slack</h2>
                 <p className="text-[12.5px] text-muted-foreground">{info?.slack.configured ? `Connected to ${info.slack.team}` : "Your bots in your workspace. DM them or mention them in a channel."}</p>
               </div>
               {info?.slack.configured && <span className="chip text-success"><Check size={12} /> connected</span>}
@@ -284,11 +284,11 @@ export function TerminalCard() {
             <div className="flex items-center gap-3">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground"><Terminal size={20} /></span>
               <div>
-                <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Terminal</h2>
+                <h2 className="text-[17px] font-medium tracking-[-0.02em]">Terminal</h2>
                 <p className="text-[12.5px] text-muted-foreground">The shipwith CLI: an interactive TUI plus scriptable commands.</p>
               </div>
             </div>
-            <pre className="rounded-xl bg-muted p-3 font-mono text-[12.5px]">{`npm i -g shipwith\nshipwith login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nshipwith         # interactive\nshipwith send primary "what's on today?"`}</pre>
+            <pre className="overflow-x-auto rounded-xl bg-muted p-3 font-mono text-[12.5px]">{`npm i -g shipwith\nshipwith login${location.origin === "https://app.shipwith.si" ? "" : ` --server ${location.origin}`}\nshipwith         # interactive\nshipwith send primary "what's on today?"`}</pre>
           </section>
   );
 }

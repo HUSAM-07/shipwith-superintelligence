@@ -9,6 +9,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Download, RotateCcw, X } from "@/components/icons";
 import { fileKind, KIND_ICON, KIND_TINT } from "../kobra/attachment";
 import { formatBytes } from "../kobra/_shared";
+import { morphSpring } from "../../lib/motion";
 
 /** A file on its way into a message. `attachment` is set once it has uploaded. */
 export interface PendingAttachment {
@@ -48,7 +49,7 @@ function AttachmentTile({ item, onRemove, onRetry }: { item: PendingAttachment; 
       initial={reduced ? false : { opacity: 0, scale: 0.8 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.8 }}
-      transition={{ type: "spring", stiffness: 420, damping: 30 }}
+      transition={morphSpring}
       className="relative size-14 shrink-0"
       title={item.error ?? item.name}
     >

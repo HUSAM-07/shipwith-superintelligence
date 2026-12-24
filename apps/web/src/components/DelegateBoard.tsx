@@ -8,7 +8,9 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { fallbackCostPerMin, modelLabel, type BotSummary, type Task } from "@shipwith/core";
 import { board, toast, useStore } from "../lib/store";
-import { ModelMark, ServiceIcon, Sparkle } from "./Brand";
+import { ServiceIcon, Sparkle } from "./Brand";
+import { Avatar } from "./ui";
+import { liquidSpring } from "../lib/motion";
 
 const MIN = 60_000;
 /** Chips shown per agent before the rest collapse into "+N". */
@@ -41,7 +43,6 @@ function useNow(every = 15_000): number {
   return now;
 }
 
-const spring = { type: "spring" as const, stiffness: 520, damping: 40, mass: 0.7 };
 
 // ---------------------------------------------------------------- pieces
 
@@ -98,7 +99,7 @@ function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
       <motion.span
         className="absolute top-[2px] left-[2px] h-[18px] w-[18px] rounded-full bg-background shadow-card"
         animate={{ x: on ? 18 : 0 }}
-        transition={{ type: "spring", stiffness: 600, damping: 34 }}
+        transition={liquidSpring}
       />
     </button>
   );
@@ -279,7 +280,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
     <section className="@container overflow-hidden rounded-2xl bg-background shadow-card">
       <header className="flex items-center gap-2.5 border-b border-border px-5 py-4">
         <Sparkle size={15} id="delegate-spark" />
-        <h2 className="text-[16px] font-semibold tracking-[-0.015em]">Delegate</h2>
+        <h2 className="text-[16px] font-medium tracking-[-0.015em]">Delegate</h2>
         <div className="relative min-w-0 flex-1 overflow-hidden">
           <AnimatePresence mode="wait" initial={false}>
             <motion.span
@@ -325,7 +326,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                   key={t.id}
                   layout
                   layoutId={`task-${t.id}`}
-                  transition={spring}
+                  transition={liquidSpring}
                   data-task-id={t.id}
                   tabIndex={0}
                   role="button"
@@ -394,7 +395,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                       target ? "bg-running-subtle ring-1 ring-running/40" : drag ? "bg-background shadow-card" : ""
                     }`}
                   >
-                    <ModelMark model={a.model} emoji={a.emoji} />
+                    <Avatar bot={a} size={36} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <button className="truncate text-[16px] font-medium tracking-[-0.015em] hover:underline" onClick={() => navigate(`/app/bot/${a.id}`)}>
@@ -438,7 +439,7 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
                               key={drag?.task.id === t.id ? `${t.id}-ghost` : t.id}
                               layoutId={drag?.task.id === t.id ? undefined : `task-${t.id}`}
                               style={{ opacity: drag?.task.id === t.id ? 0.45 : 1 }}
-                              transition={spring}
+                              transition={liquidSpring}
                               onPointerDown={t.status === "queued" ? grab(t, true) : undefined}
                               onClick={t.status === "running" ? () => onOpenTask(t) : undefined}
                               className={`flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-[14.5px] select-none [-webkit-touch-callout:none] ${
@@ -469,14 +470,14 @@ export function DelegateBoard({ projectId, onOpenTask, onAddAgent }: { projectId
         createPortal(
           <motion.div
             layoutId={`task-${drag.task.id}`}
-            transition={spring}
+            transition={liquidSpring}
             className="pointer-events-none fixed z-[80]"
             style={{ left: mx, top: my, width: drag.w }}
           >
             <motion.div
               initial={{ rotate: 0, scale: 1 }}
               animate={{ rotate: 2.5, scale: 1.02 }}
-              transition={{ type: "spring", stiffness: 400, damping: 22 }}
+              transition={liquidSpring}
               className={`${cardClass} shadow-flyout`}
             >
               <CardBody task={drag.task} />

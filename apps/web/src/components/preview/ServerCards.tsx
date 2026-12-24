@@ -13,7 +13,7 @@ export function ServerCards({ servers, recent, onOpen }: { servers: PreviewServe
         <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
           <Monitor size={22} />
         </div>
-        <h3 className="text-[16px] font-semibold tracking-[-0.01em]">No preview yet</h3>
+        <h3 className="text-[16px] font-medium tracking-[-0.01em]">No preview yet</h3>
         <p className="mt-1 text-[13.5px] text-muted-foreground">{intro(servers)}</p>
       </div>
       {listening.length > 0 && (

@@ -41,8 +41,9 @@ JavaScript to open the app: 588 KB to 459 KB gzip (landing page 329 to 277). Pre
 
 ## Phase 4: UX states
 - [ ] One `useAsync` / `useAction`: loading, error with Retry, ready; no silent failures or double submits.
-- [ ] Offline banner, group chat scrolling, panel keyed by agent, unread only when visible, labelled
-      sign-in fields, confirm before revoke and delete.
+- [x] Consistency pass over every screen (light, dark, phone): one page title, pill buttons, the agent's own face
+      everywhere, springs from `lib/motion.ts`, reduced motion, group chat scrolling, labelled sign-in fields.
+- [ ] Offline banner, panel keyed by agent, unread only when visible, confirm before revoke and delete.
 - [ ] The user's attached components (waiting for them).
 
 ## Phase 5: names

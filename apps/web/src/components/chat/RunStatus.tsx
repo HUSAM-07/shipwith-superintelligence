@@ -48,7 +48,7 @@ export function RunStatus({ bot }: { bot: BotSummary }) {
       {failovers.length > 0 && <Failovers failovers={failovers} />}
       {notes.length > 0 && (
         <div className="ml-8 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[11.5px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
+          <div className="flex items-center gap-1.5 section-label">
             Queued for its next step
             <Badge variant="secondary" className="h-4 px-1.5 tabular-nums">
               {notes.length}

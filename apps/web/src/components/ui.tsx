@@ -120,7 +120,7 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: strin
   return (
     <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
       <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-muted text-muted-foreground">{icon}</div>
-      <h3 className="text-[17px] font-semibold">{title}</h3>
+      <h3 className="text-[17px] font-medium">{title}</h3>
       {children && <div className="mt-1.5 max-w-sm text-[15px] text-muted-foreground">{children}</div>}
     </div>
   );

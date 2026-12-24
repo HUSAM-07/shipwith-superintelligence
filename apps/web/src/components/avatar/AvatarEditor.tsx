@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { AVATAR_COLORS, AVATAR_FACES, AVATAR_SHAPES, type AvatarShape } from "@shipwith/core";
 import { cn } from "@/lib/utils";
 import { avatarFill, CharacterAvatar, Face, FACE_NAMES, SHAPES, tint } from "./CharacterAvatar";
+import { liquidSpring } from "../../lib/motion";
 
 export interface AvatarValue {
   shape: AvatarShape;
@@ -50,7 +51,7 @@ export function AvatarEditor({ value, onChange }: { value: AvatarValue; onChange
                 initial={reduce ? false : { opacity: 0, scale: 0.4 }}
                 animate={{ opacity: 1, scale: on ? 1.12 : 1 }}
                 whileHover={{ scale: 1.18 }}
-                transition={{ type: "spring", stiffness: 500, damping: 26, delay: reduce ? 0 : i * 0.015 }}
+                transition={{ ...liquidSpring, delay: reduce ? 0 : i * 0.015 }}
                 className={cn("absolute flex h-[34px] w-[34px] items-center justify-center rounded-full", on && "ring-2 ring-foreground ring-offset-2 ring-offset-background")}
                 style={{ left: x, top: y, background: tint(fill, 35) }}
               >
@@ -67,7 +68,7 @@ export function AvatarEditor({ value, onChange }: { value: AvatarValue; onChange
           style={{ left: STAGE / 2 - 66, top: (STAGE - 8) / 2 - 66 }}
           initial={reduce ? false : { scale: 0.9, rotate: -4 }}
           animate={{ scale: 1, rotate: 0 }}
-          transition={{ type: "spring", stiffness: 380, damping: 14 }}
+          transition={liquidSpring}
         >
           <CharacterAvatar shape={value.shape} face={value.face} color={value.color} size={132} />
         </motion.div>

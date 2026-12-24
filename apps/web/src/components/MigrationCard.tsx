@@ -37,7 +37,7 @@ export function SupabaseStatusLine({ status, pending }: { status: SupabaseStatus
   return (
     <div className="flex items-center gap-2 text-[15px]">
       <SupabaseMark size={17} />
-      <span className="font-semibold tracking-[-0.015em]">Supabase</span>
+      <span className="font-medium tracking-[-0.015em]">Supabase</span>
       <AnimatePresence mode="wait" initial={false}>
         <motion.span
           key={pending ?? status?.text}
@@ -261,7 +261,7 @@ export function MigrationCard({ view: latest, live, compact = false }: { view: M
           <SupabaseMark size={21} />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[16px] font-semibold tracking-[-0.015em]">{v.name}</div>
+          <div className="truncate text-[16px] font-medium tracking-[-0.015em]">{v.name}</div>
           <div className="truncate text-[14px] text-muted-foreground">
             {v.project.name} · {v.tables.length} table{v.tables.length === 1 ? "" : "s"}
           </div>
@@ -330,7 +330,7 @@ export function MigrationCard({ view: latest, live, compact = false }: { view: M
       <footer className="flex min-h-[52px] items-center gap-3 border-t border-border px-4 py-3 text-[14px]">
         {!done && step ? (
           <>
-            <span className="shrink-0 rounded-sm bg-success-subtle px-1.5 py-0.5 text-[12.5px] font-semibold text-success">{step.kind}</span>
+            <span className="shrink-0 rounded-sm bg-success-subtle px-1.5 py-0.5 text-[12.5px] font-medium text-success">{step.kind}</span>
             <AnimatePresence mode="wait" initial={false}>
               <motion.code key={step.index} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.18 }} className="truncate font-mono text-[13px] text-foreground-2">
                 {sqlLine}

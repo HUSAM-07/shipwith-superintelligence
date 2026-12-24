@@ -55,6 +55,7 @@ export function ContextPage() {
   return (
     <div className="flex h-full flex-1 flex-col overflow-y-auto">
       <PageHeader
+        width={1000}
         title="Context"
         sub={bot ? `What fills ${bot.name}'s next model call` : undefined}
         icon={bot ? <Avatar bot={bot} size={40} /> : <Layers size={21} strokeWidth={2.2} />}
