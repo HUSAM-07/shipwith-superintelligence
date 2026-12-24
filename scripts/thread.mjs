@@ -33,6 +33,6 @@ console.log(`${row.id}
   started   ${at(row.created_at)}
   cleared   ${row.cleared_at ? at(row.cleared_at) : "no (still the current chat)"}
 
-Runs on this thread: Workers Logs (dashboard → Workers → drake → Observability), filter
+Runs on this thread: Workers Logs (dashboard → Workers → shipwith → Observability), filter
   threadId = ${row.id}
 Each "run ended" line has the runId, status and error; search the runId for that run's other logs.`);
