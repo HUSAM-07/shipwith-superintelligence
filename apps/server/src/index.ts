@@ -4,6 +4,7 @@ import { dispatchApp } from "./coding-api";
 import { handleMacDownload } from "./downloads";
 import type { Env } from "./env";
 import { runMaintenance } from "./maintenance";
+import { copyFiles, paused, pausedResponse } from "./pause";
 import { handlePreview, isPreviewHost } from "./preview/router";
 
 export { BotAgent } from "./do/bot";
@@ -40,6 +41,8 @@ const LEGACY_HOSTS = new Set(["drake.ihusam.tech", "drake.morrow-invitations.wor
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const stop = pausedResponse(request, env);
+    if (stop) return stop;
     const url = new URL(request.url);
     // Live previews (c-<key>-<port>.<PREVIEW_DOMAIN>) are their own origin; see preview/router.ts.
     if (isPreviewHost(url.host, env)) return handlePreview(request, env);
@@ -61,6 +64,10 @@ export default {
 
   /** Every 15 minutes (wrangler.jsonc triggers): reconcile and prune. */
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (paused(env)) {
+      ctx.waitUntil(copyFiles(env).then((r) => console.log("copied files", JSON.stringify(r))));
+      return;
+    }
     ctx.waitUntil(
       runMaintenance(env)
         .then((r) => console.log("maintenance", JSON.stringify(r)))

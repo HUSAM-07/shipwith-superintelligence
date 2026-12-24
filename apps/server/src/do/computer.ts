@@ -38,6 +38,7 @@ import {
   type ProcessHost,
 } from "@shipwith/core";
 import type { Env } from "../env";
+import { deferAlarm } from "../pause";
 import { KEY_HEADER, LISTENERS_COMMAND, parseListeners, PORT_HEADER, proxyToPort, type Listener, type PortHost } from "../preview/proxy";
 import { isPreviewHost } from "../preview/router";
 import { errorPage } from "../preview/pages";
@@ -326,6 +327,7 @@ export class Computer extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
+    if (await deferAlarm(this.env, this.ctx.storage)) return;
     const c = this.container;
     if (!c || !c.running) return;
     const now = Date.now();

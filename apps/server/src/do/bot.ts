@@ -82,6 +82,7 @@ import {
   type WidgetName,
 } from "@shipwith/core";
 import { deliverProactive, deliverReply, notifyApproval } from "../connectors/delivery";
+import { deferAlarm } from "../pause";
 import { googleAvailable, googleTool } from "../connectors/google";
 import { backgroundProvider, noBackgroundKeyMessage, noProviderKeyMessage, providerModels, resolveLLM } from "../connectors/llm";
 import { activeCooldowns, defaultModel, linkState, recordCooldowns, resolveLLM as resolveSelection, resolveRole } from "../connections/resolve";
@@ -1829,6 +1830,7 @@ export class BotAgent extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
+    if (await deferAlarm(this.env, this.ctx.storage)) return;
     const now = Date.now();
     await this.drainOutbox();
     // 1. Routines that are due.
