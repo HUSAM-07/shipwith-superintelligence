@@ -3,7 +3,7 @@
 //   node scripts/measure.mjs <app binary>      (…/shipwith.app/Contents/MacOS/shipwith)
 //
 // Works on any version, since it looks from outside (Chromium's debugging port and the system's own
-// memory counts), so two builds can be compared. Prints one JSON line. Both open the web app built in
+// memory counts), so two builds can be compared. Prints one JSON line (and each run on stderr). Both open the web app built in
 // this repository (`pnpm --filter @shipwith/web build` first), served from here and signed out, so
 // neither the network nor an account changes the numbers.
 import { execFileSync, spawn } from "node:child_process";
@@ -15,7 +15,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const [bin] = process.argv.slice(2);
 if (!bin) throw new Error("usage: measure.mjs <app binary>");
-const RUNS = Number(process.env.RUNS ?? 2);
+const RUNS = Number(process.env.RUNS ?? 3);
 const PORT = 9333;
 
 const WEB = join(import.meta.dirname, "../../server/public");
@@ -40,20 +40,24 @@ function tree(root) {
 
 const hasRenderer = (root) => execFileSync("ps", ["-o", "args=", "-p", tree(root).join(",")], { encoding: "utf8" }).includes("--type=renderer");
 
-/** MB, as Activity Monitor counts it (memory shared between the processes isn't counted for each). */
+/** MB for each kind of process, as Activity Monitor counts it (memory shared between them isn't counted for each). */
 function memory(root) {
-  let kb = 0;
+  const by = {};
   for (const pid of tree(root)) {
     try {
+      const args = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" });
+      const kind = args.match(/--utility-sub-type=(\w+)/)?.[1] ?? args.match(/--type=([\w-]+)/)?.[1] ?? (pid === root ? "main" : "other");
       const m = execFileSync("footprint", ["-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).match(/Footprint: ([\d.]+) (KB|MB|GB)/);
-      kb += Number(m[1]) * { KB: 1, MB: 1024, GB: 1024 ** 2 }[m[2]];
+      by[kind] = Math.round((by[kind] ?? 0) + Number(m[1]) * { KB: 1 / 1024, MB: 1, GB: 1024 }[m[2]]);
     } catch {
       // gone, or a helper such as ps itself
     }
   }
-  if (!kb) throw new Error("couldn't read the app's memory");
-  return Math.round(kb / 1024);
+  if (!by.main) throw new Error("couldn't read the app's memory");
+  return by;
 }
+
+const total = (by) => Object.values(by).reduce((a, b) => a + b, 0);
 
 const pages = async () => {
   const list = await fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json(), () => []);
@@ -101,11 +105,14 @@ async function run(profile) {
     await sleep(5000);
     const open = memory(app.pid);
     pressClose(app.pid);
-    // Chromium keeps a page's process a while after the page has gone, so wait for it to end. A
+    // Chromium keeps a page's process for its service worker, up to 30 s after the page has gone. A
     // version that only hides the window keeps it for good.
-    await until(async () => !hasRenderer(app.pid), 30_000);
+    await until(async () => !hasRenderer(app.pid), 50_000);
     await sleep(1000);
-    return { openMs: Math.round(painted - began), openMB: open, closedMB: memory(app.pid), pageKept: hasRenderer(app.pid) };
+    const closed = memory(app.pid);
+    const result = { openMs: Math.round(painted - began), openMB: total(open), closedMB: total(closed), pageKept: hasRenderer(app.pid) };
+    console.error(JSON.stringify({ ...result, open, closed }));
+    return result;
   } finally {
     app.kill("SIGKILL");
     await exited;
