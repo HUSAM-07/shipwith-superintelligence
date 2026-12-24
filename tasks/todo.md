@@ -53,7 +53,7 @@ JavaScript to open the app: 588 KB to 459 KB gzip (landing page 329 to 277). Pre
 - [x] Repo links to `HUSAM-07/shipwith-superintelligence`, including the one npm checks when publishing.
 - [ ] First npm publish, then the trusted publisher with the new repo name: `docs/coding-agents.md` (user).
 - [x] Cloudflare resource names: Worker, Workflow, database and bucket are `shipwith` (`docs/plans/cloudflare-rename.md`).
-- [ ] Delete the old `drake-files` bucket and the empty `drake-agent-run` Workflow, on the user's yes.
+- [x] Delete the old `drake-files` bucket and the empty `drake-agent-run` Workflow, on the user's yes.
 - [x] Scan of the whole git history for known key formats: only test placeholders.
 - [ ] `drake` folder: move what only exists there, then delete on the user's explicit yes.
 
@@ -469,3 +469,10 @@ search mixing connections, offline rows disabled). No console or server errors.
 the first turn; the lock is wired for P3's task views (`lockKey`). Status order follows the spec's
 table, except "Off" wins over an offline host, and "No machine connected" is told apart from offline.
 Hidden models and favorites are per browser.
+
+## The Mac app, tuned
+- [x] Let a closed window go after 5 minutes (the page is asked first), start in the menu bar at login.
+- [x] Runner: start on the shell's last answer, check the connection on waking, no idle sleep mid-job.
+- [x] `measure-desktop.yml`: open time and memory on a real Mac, next to the published version.
+- [ ] Native notifications, approvals in the menu bar, a shortcut to message an agent from anywhere.
+- [ ] Release it as a new `desktop-v` version, on the user's yes.

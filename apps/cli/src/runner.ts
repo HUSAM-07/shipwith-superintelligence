@@ -26,6 +26,10 @@ const PING_MS = 15_000;
 const LIVENESS_MS = 45_000;
 /** Reconnects wait up to this long (jittered, so a server restart isn't met by every runner at once). */
 const MAX_BACKOFF_MS = 10_000;
+/** After the Mac wakes, a socket that doesn't answer in this long is replaced. */
+const WAKE_ANSWER_MS = 5000;
+/** A ticket or a connection that takes longer won't come: a sleep or a network change can leave either hanging. */
+const CONNECT_MS = 15_000;
 /** What waits for the next connection while there's none: every result, and up to this many events. */
 const OUTBOX_EVENTS = 1000;
 /** A sent result is sent again after a reconnect for this long, in case it went down a dying socket. */
@@ -114,6 +118,8 @@ export interface RunnerOptions {
   credential?: RunnerCredential;
   /** Called when the socket connects or drops and when the number of held jobs changes. */
   onStatus?: (s: { online: boolean; active: number }) => void;
+  /** Hands over a function to call when this machine wakes from sleep: it checks the connection at once, or stops waiting to reconnect. */
+  onWake?: (check: () => void) => void;
 }
 
 class RunnerError extends Error {
@@ -125,8 +131,8 @@ class RunnerError extends Error {
   }
 }
 
-async function post<T>(server: string, path: string, auth: string, body?: unknown): Promise<{ status: number; json: T | null }> {
-  const res = await fetch(`${server}${path}`, { method: "POST", headers: { authorization: `Bearer ${auth}`, "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+async function post<T>(server: string, path: string, auth: string, body?: unknown, signal?: AbortSignal): Promise<{ status: number; json: T | null }> {
+  const res = await fetch(`${server}${path}`, { method: "POST", headers: { authorization: `Bearer ${auth}`, "content-type": "application/json" }, body: JSON.stringify(body ?? {}), signal });
   return { status: res.status, json: (await res.json().catch(() => null)) as T | null };
 }
 
@@ -189,6 +195,9 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
   let online = false;
   const status = (on = online) => opts.onStatus?.({ online: (online = on), active: activeIds().length });
   let backoff = 1000;
+  /** What waking up means right now: check the open socket, or reconnect without waiting. */
+  let onWake: (() => void) | null = null;
+  opts.onWake?.(() => onWake?.());
 
   /** The open socket, once its hello has gone (the server drops anything before it). */
   let deliver: ((m: RunnerMessage) => void) | null = null;
@@ -234,7 +243,7 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
 
   for (;;) {
     // A ticket per connection: the secret stays in a header, the URL carries a single-use ticket.
-    const t = await post<{ ticket: string }>(cfg.server, "/api/runner/ticket", cred.secret).catch(() => null);
+    const t = await post<{ ticket: string }>(cfg.server, "/api/runner/ticket", cred.secret, undefined, AbortSignal.timeout(CONNECT_MS)).catch(() => null);
     if (t?.status === 401) {
       if (opts.credential) throw new RunnerError("This runner was removed from shipwith.", "revoked");
       forgetRunnerCredential();
@@ -252,16 +261,34 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
         let watch: ReturnType<typeof setInterval> | null = null;
         let live: ReturnType<typeof setInterval> | null = null;
         let heard = Date.now();
+        let asked: ReturnType<typeof setTimeout> | null = null;
+        const giveUp = (reason: string) => {
+          ws.close();
+          finish({ code: 1006, reason });
+        };
+        const connecting = setTimeout(() => giveUp("connecting took too long"), CONNECT_MS);
+        onWake = () => {
+          if (asked || ws.readyState !== WebSocket.OPEN) return;
+          const before = heard;
+          ws.send(PING);
+          asked = setTimeout(() => {
+            asked = null;
+            if (heard === before) giveUp("no answer after waking up");
+          }, WAKE_ANSWER_MS);
+        };
         let ended = false;
         // Once per socket: a dead one's late close event must not touch the next connection.
         const finish = (r: { code: number; reason: string }) => {
           if (ended) return;
           ended = true;
           deliver = null;
+          onWake = null;
+          for (const t of [connecting, asked]) if (t) clearTimeout(t);
           for (const t of [beat, watch, live]) if (t) clearInterval(t);
           resolve(r);
         };
         ws.addEventListener("open", async () => {
+          clearTimeout(connecting);
           backoff = 1000;
           heard = Date.now();
           // After a sleep or a network change the socket can stay "open" with nothing behind it: ping, and give up on silence.
@@ -271,8 +298,7 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
               return;
             }
             log(`No answer from shipwith for ${LIVENESS_MS / 1000}s.`);
-            ws.close();
-            finish({ code: 1006, reason: "no answer" });
+            giveUp("no answer");
           }, PING_MS);
           const cached = reported !== null;
           const h = await hello();
@@ -353,8 +379,15 @@ export async function runRunner(opts: RunnerOptions): Promise<never> {
     }
     const wait = backoff / 2 + (Math.random() * backoff) / 2;
     log(`Disconnected. Reconnecting in ${Math.max(1, Math.round(wait / 1000))}s…`);
-    await new Promise((r) => setTimeout(r, wait));
-    backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+    const woke = await new Promise<boolean>((r) => {
+      const timer = setTimeout(() => r(false), wait);
+      onWake = () => {
+        clearTimeout(timer);
+        r(true);
+      };
+    });
+    onWake = null;
+    backoff = woke ? 1000 : Math.min(backoff * 2, MAX_BACKOFF_MS);
   }
 
   /** Starts waiting jobs while there are free slots and their worktree isn't busy. */

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { ARG_PREFIX, type PreloadInfo } from "./channels";
 import { APP_ORIGIN, APP_URL, CHANNEL } from "./config";
 import { canNavigate, isExternalUrl } from "./origin";
+import { withTimeout } from "./window-life";
 
 const BACKGROUND = "#14161c";
 
@@ -18,7 +19,24 @@ div{text-align:center}p{color:#9aa0ab;margin:6px 0 20px}a{color:#f4f5f7;backgrou
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-export function createWindow(version: string): BrowserWindow {
+/**
+ * Whether the page can go without losing anything (the web app's lib/letGo.ts answers). The offline
+ * page holds nothing; a page that can't answer stays.
+ */
+export async function canLetGo(win: BrowserWindow): Promise<boolean> {
+  const wc = win.webContents;
+  if (wc.getURL().startsWith("data:")) return true;
+  if (wc.isLoading() || !canNavigate(wc.getURL(), APP_ORIGIN)) return false;
+  return withTimeout(wc.executeJavaScript("window.shipwithCanLetGo?.() === true"), 2000);
+}
+
+/** The page to come back to, or the app's start. */
+export function currentPage(win: BrowserWindow): string {
+  const url = win.webContents.getURL();
+  return url.startsWith(`${APP_ORIGIN}/`) ? url : `${APP_URL}/app`;
+}
+
+export function createWindow(version: string, url = `${APP_URL}/app`): BrowserWindow {
   const info: PreloadInfo = { version, channel: CHANNEL, hostname: hostname().replace(/\.local$/, "") };
   const win = new BrowserWindow({
     width: 1320,
@@ -36,8 +54,6 @@ export function createWindow(version: string): BrowserWindow {
       sandbox: true,
       nodeIntegration: false,
       webSecurity: true,
-      // Runs keep streaming while the window is hidden behind the menu bar.
-      backgroundThrottling: false,
       spellcheck: true,
       additionalArguments: [`${ARG_PREFIX}${encodeURIComponent(JSON.stringify(info))}`],
     },
@@ -68,6 +84,6 @@ export function createWindow(version: string): BrowserWindow {
     if (!win.isVisible()) win.show();
   });
 
-  void win.loadURL(`${APP_URL}/app`);
+  void win.loadURL(url);
   return win;
 }

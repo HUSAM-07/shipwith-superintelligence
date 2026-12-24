@@ -5,7 +5,7 @@
 // Under a parent with an IPC channel (the Mac app), status and log lines go to the parent and the
 // exit code says why it stopped (RUNNER_EXIT), so the supervisor knows whether to restart.
 import { createReadStream } from "node:fs";
-import { RUNNER_EXIT, type RunnerChildMessage, type RunnerFdConfig } from "@shipwith/core";
+import { RUNNER_EXIT, type RunnerChildMessage, type RunnerFdConfig, type RunnerParentMessage } from "@shipwith/core";
 import { loadConfig } from "./client";
 import { RunnerError, runRunner, type RunnerOptions } from "./runner";
 
@@ -77,6 +77,7 @@ export async function runFromFd(fd: number, log: (line: string) => void = (l) =>
       ...optionsFromFdConfig(config),
       log: (line) => (process.send ? send({ type: "log", line }) : log(line)),
       onStatus: (s) => send({ type: "status", ...s }),
+      onWake: (check) => process.on("message", (m: RunnerParentMessage) => m?.type === "wake" && check()),
     });
     return 0;
   } catch (err) {

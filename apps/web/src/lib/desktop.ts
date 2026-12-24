@@ -76,6 +76,8 @@ export function initDesktop(): void {
   strip.className = "desktop-titlebar";
   strip.setAttribute("aria-hidden", "true");
   document.body.prepend(strip);
+  // Until it loads the app keeps the window, which is the safe answer.
+  void import("./letGo");
 }
 
 const DECLINED_KEY = "shipwith.desktop.runnerDeclined";

@@ -113,6 +113,9 @@ export interface RunnerFdConfig {
 /** What the runner child tells its parent over the IPC channel. */
 export type RunnerChildMessage = { type: "status"; online: boolean; active: number } | { type: "log"; line: string };
 
+/** What the Mac app tells the runner child on that channel: the Mac woke up, so check the connection now. */
+export type RunnerParentMessage = { type: "wake" };
+
 /** Runner child exit codes the supervisor acts on instead of restarting. */
 export const RUNNER_EXIT = {
   /** Bad or missing fd config: a bug in the app, don't loop. */

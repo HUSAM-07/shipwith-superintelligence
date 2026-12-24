@@ -1,11 +1,13 @@
 // What you've written but the server doesn't have yet: a draft per conversation (text, goal, files)
 // and messages on their way or that failed. Drafts live here, not in the composer, so switching
-// chats loses nothing and uploads carry on. Both survive a reload of the tab, for the same account.
+// chats loses nothing and uploads carry on. Both survive a reload of the tab, for the same account;
+// in the Mac app they survive its window being let go (letGo.ts) and a restart too.
 import { useSyncExternalStore } from "react";
 import type { Attachment } from "@shipwith/core";
 import type { PendingAttachment } from "../components/chat/ComposerAttachments";
 import { api } from "./api";
 import { ACCEPTED_IMAGES, prepareImage } from "./images";
+import { desktop } from "./desktop";
 import { UNSENT_KEY } from "./session";
 
 /** A message of yours the server hasn't confirmed. A retry reuses `id`, so it can't arrive twice. */
@@ -26,6 +28,9 @@ export interface Draft {
   files: PendingAttachment[];
 }
 
+/** A browser can have several tabs, each with its own drafts; the Mac app has one window, which comes and goes. */
+const store = () => (desktop ? localStorage : sessionStorage);
+
 const EMPTY: Draft = { text: "", goal: null, files: [] };
 const drafts = new Map<string, Draft>();
 const subs = new Set<() => void>();
@@ -45,7 +50,7 @@ function save() {
   // Files still uploading can't outlive the page.
   for (const [key, d] of drafts) kept.drafts[key] = { text: d.text, goal: d.goal, attachments: d.files.flatMap((f) => f.attachment ?? []) };
   try {
-    sessionStorage.setItem(UNSENT_KEY, JSON.stringify(kept));
+    store().setItem(UNSENT_KEY, JSON.stringify(kept));
   } catch {
     // storage unavailable or full: kept until the page closes
   }
@@ -57,7 +62,7 @@ export function restoreUnsent(accountId: string): Outbox {
   account = accountId;
   outbox = {};
   try {
-    const kept = JSON.parse(sessionStorage.getItem(UNSENT_KEY) ?? "null") as Saved | null;
+    const kept = JSON.parse(store().getItem(UNSENT_KEY) ?? "null") as Saved | null;
     if (kept?.account === accountId) {
       for (const [key, d] of Object.entries(kept.drafts)) drafts.set(key, { text: d.text, goal: d.goal, files: d.attachments.map(landed) });
       outbox = Object.fromEntries(Object.entries(kept.outbox).map(([id, items]) => [id, items.map((i) => (i.status === "sending" ? { ...i, status: "failed" as const, error: "The page closed before this was confirmed." } : i))]));
@@ -73,6 +78,11 @@ export function restoreUnsent(accountId: string): Outbox {
 export function saveOutbox(next: Outbox): void {
   outbox = next;
   save();
+}
+
+/** Whether something is under way that the page has to stay open for: an upload, a message being sent. */
+export function unfinished(): boolean {
+  return [...drafts.values()].some((d) => d.files.some((f) => !f.attachment)) || Object.values(outbox).some((items) => items.some((i) => i.status === "sending"));
 }
 
 // ---------------------------------------------------------------- drafts

@@ -7,12 +7,14 @@ say yes to "Use this Mac for your agents?", and the menu bar keeps the runner on
 ```
 src/main.ts        lifecycle, single instance, shipwith:// links, runner child, quit ordering, --smoke-test
 src/window.ts      the window (hiddenInset title bar), navigation lock, offline page
+src/window-life.ts lets a closed window go after 5 minutes, unless its page says something would be lost
 src/preload.ts     window.shipwithDesktop (sandboxed, bundled to one file; typed in @shipwith/core desktop.ts)
 src/ipc.ts         handlers; each checks the sender frame's origin and validates arguments
 src/origin.ts      pure URL rules: trusted sender, navigation, previews, deep links, Terminal commands
 src/runner.ts      supervisor: readiness = socket connected, restart backoff 0.5-10 s, SIGTERM + 5 s grace
 src/pairing.ts     runner credential in userData, encrypted with safeStorage (Keychain); prefs
 src/shell-env.ts   login-shell PATH and friends between markers, launchctl fallback
+src/env-cache.ts   what the shell said last time, so the runner starts without waiting for it
 src/preview.ts     localhost previews in WebContentsViews on a persist:preview session
 src/tray.ts        menu bar item: status, pause, updates, launch at login, quit
 src/updates.ts     electron-updater against dl.shipwith.si/desktop (generic provider)
@@ -49,6 +51,19 @@ app. `SHIPWITH_APP_URL` and `SHIPWITH_API_URL` point it elsewhere;
 ```bash
 pnpm --filter @shipwith/desktop test
 ```
+
+## Light when it isn't in use
+
+- Opened by macOS at login, it starts in the menu bar: no window until you ask for one.
+- A closed window hides at once and is let go after 5 minutes, which ends the web page's process. It
+  reopens on the same page with drafts intact. The page is asked first (`apps/web/src/lib/letGo.ts`): an
+  upload, an open terminal, a dialog or a half-filled form keeps it.
+- After a sleep the runner checks its connection at once instead of waiting for a timeout, and while
+  an agent is working the Mac doesn't fall asleep by itself.
+
+`scripts/measure.mjs <app binary>` reports how fast a build opens and its memory with the window open
+and closed. `.github/workflows/measure-desktop.yml` runs it on a Mac for the published app and for
+the change, on every pull request that touches the app.
 
 ## Build a DMG on this Mac
 

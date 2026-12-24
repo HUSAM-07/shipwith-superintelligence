@@ -6,6 +6,10 @@ import { backoffDelay, RunnerSupervisor, STOP_GRACE_MS, type RunnerChild } from 
 /** A runner child the test drives: it reports status and exits when told to. */
 class FakeChild extends EventEmitter implements RunnerChild {
   signals: NodeJS.Signals[] = [];
+  sent: unknown[] = [];
+  send(m: unknown) {
+    this.sent.push(m);
+  }
   /** Exits on SIGTERM unless stubborn (then only on SIGKILL). */
   constructor(private stubborn = false) {
     super();
@@ -50,6 +54,26 @@ describe("backoffDelay", () => {
 });
 
 describe("RunnerSupervisor", () => {
+  it("on waking, asks a running runner to check, and starts a waiting one at once", async () => {
+    const { sup, children } = setup();
+    sup.wake(); // nothing paired: nothing to do
+    await sup.start(config);
+    sup.wake();
+    expect(children[0].sent).toEqual([{ type: "wake" }]);
+    for (let i = 0; i < 6; i++) {
+      children.at(-1)!.exit(1);
+      if (i < 5) await vi.advanceTimersByTimeAsync(10_000);
+    }
+    const before = children.length;
+    sup.wake();
+    expect(children).toHaveLength(before + 1);
+    await vi.advanceTimersByTimeAsync(20_000); // the timer it replaced doesn't start another
+    expect(children).toHaveLength(before + 1);
+    await sup.pause(true);
+    sup.wake();
+    expect(children).toHaveLength(before + 1);
+  });
+
   it("is starting until the child's socket connects, then online with its job count", async () => {
     const { sup, children, last } = setup();
     await sup.start(config);

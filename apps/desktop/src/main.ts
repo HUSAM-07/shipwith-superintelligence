@@ -1,7 +1,7 @@
 // The shipwith Mac app: a window on app.shipwith.si, this Mac as an always-on runner, and a menu
 // bar item. Closing the window keeps the runner online; Quit stops it. Design:
 // docs/plans/next-phase/05-desktop.md.
-import { app, type BrowserWindow, dialog, Menu } from "electron";
+import { app, type BrowserWindow, dialog, Menu, powerMonitor, powerSaveBlocker } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { confirmLines, SetupEngine, setupRecipe, type DesktopRunnerStatus, type RunnerFdConfig, type SetupRecipeId, type SetupState } from "@shipwith/core";
 import { CH } from "./channels";
 import { API_URL, APP_URL, isDev, SCHEME, SMOKE_TEST } from "./config";
+import { loadEnvCache, sameVars, saveEnvCache, shellVars } from "./env-cache";
 import { openInTerminal, registerIpc } from "./ipc";
 import { deepLinkTarget } from "./origin";
 import { forgetRunner, loadPrefs, loadRunner, savePrefs, saveRunner } from "./pairing";
@@ -18,7 +19,8 @@ import { debouncedSave, loadSetupState, macSetupHost } from "./setup";
 import { hydrateEnv } from "./shell-env";
 import { MenuBar } from "./tray";
 import { Updater } from "./updates";
-import { createWindow } from "./window";
+import { canLetGo, createWindow, currentPage } from "./window";
+import { WindowLife } from "./window-life";
 
 // `pnpm dev` keeps its own profile (and scheme, config.ts) so it runs beside the installed app.
 if (isDev) {
@@ -29,10 +31,12 @@ if (isDev) {
 if (isDev && process.env.SHIPWITH_REMOTE_DEBUGGING_PORT) app.commandLine.appendSwitch("remote-debugging-port", process.env.SHIPWITH_REMOTE_DEBUGGING_PORT);
 
 let win: BrowserWindow | null = null;
+/** Where a window that was let go left off. */
+let lastPage: string | undefined;
 let quitting = false;
 let pendingLink: string | null = null;
 let runnerEnv: NodeJS.ProcessEnv = process.env;
-/** Settles once runnerEnv has the login shell's PATH; only the runner waits for it, not the window. */
+/** Settles once runnerEnv has a login shell's PATH, last time's or a new one; only the runner waits for it, not the window. */
 let envReady: Promise<void> = Promise.resolve();
 
 // ------------------------------------------------------------------ logs
@@ -77,13 +81,17 @@ if (!app.requestSingleInstanceLock()) {
 function openLink(link: string) {
   const target = deepLinkTarget(link, SCHEME, APP_URL);
   if (!target) return log(`ignored link ${link}`);
-  showWindow();
-  void win?.loadURL(target);
+  const open = win && !win.isDestroyed();
+  showWindow(target);
+  if (open) void win?.loadURL(target);
 }
 
-function showWindow() {
-  if (!win || win.isDestroyed()) win = makeWindow();
+/** `page`: what a new window opens; one that's already there keeps its page. */
+function showWindow(page?: string) {
+  life.shown();
   if (app.dock && !app.dock.isVisible()) void app.dock.show();
+  // A new one shows itself once it has something to show (window.ts), not an empty frame.
+  if (!win || win.isDestroyed()) return void (win = makeWindow(page ?? lastPage));
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -127,10 +135,23 @@ function launchRunner(config: RunnerFdConfig): RunnerChild {
         child.kill(signal);
       }
     },
+    send: (m) => void (child.connected && child.send(m, () => {})), // gone meanwhile: its exit says so
   } as RunnerChild;
 }
 
+/** While an agent works, the Mac doesn't go to sleep by itself (the screen may; closing the lid still does). */
+let awake: number | null = null;
+function keepAwake(on: boolean) {
+  if (on === (awake !== null)) return;
+  if (awake === null) awake = powerSaveBlocker.start("prevent-app-suspension");
+  else {
+    powerSaveBlocker.stop(awake);
+    awake = null;
+  }
+}
+
 function broadcastRunner(s: DesktopRunnerStatus) {
+  keepAwake(s.active > 0);
   menuBar?.setRunner(s);
   win?.webContents.send(CH.runnerOnStatus, s);
   if (s.state !== "starting") log(`runner ${s.state}${s.error ? `: ${s.error}` : ""}`);
@@ -165,10 +186,29 @@ const runnerApi = {
 const loginShell = () => (process.env.SHELL?.startsWith("/") ? process.env.SHELL : userInfo().shell || "/bin/zsh");
 
 /** Reads the login shell's PATH again, for the runner and for setup's next probe. */
-async function refreshEnv(): Promise<void> {
+async function refreshEnv(): Promise<string> {
   const hydrated = await hydrateEnv({ env: process.env, exec: shellExec, shell: loginShell() });
   runnerEnv = hydrated.env;
+  if (hydrated.source === "login-shell") saveEnvCache(envFile, runnerEnv);
   log(`PATH re-read from ${hydrated.source}`);
+  return hydrated.source;
+}
+
+const envFile = join(app.getPath("userData"), "shell-env.json");
+
+/** The runner's environment at launch: last time's at once, checked against the shell while it starts. */
+function readEnvAtLaunch(): Promise<void> {
+  const cached = loadEnvCache(envFile, process.env);
+  if (!cached) return refreshEnv().then(() => {});
+  runnerEnv = cached;
+  void refreshEnv().then((source) => {
+    // The shell didn't answer this time: what it said last time is still the better one.
+    if (source !== "login-shell") return void (runnerEnv = cached);
+    if (sameVars(shellVars(cached), shellVars(runnerEnv))) return;
+    log("PATH changed since last time: the runner starts again once it's idle");
+    return supervisor.restartWhenIdle();
+  });
+  return Promise.resolve();
 }
 
 const setupFile = join(app.getPath("userData"), "setup.json");
@@ -176,7 +216,7 @@ let restartQueued = false;
 const setupHost = macSetupHost({
   env: () => runnerEnv,
   shell: loginShell(),
-  refreshEnv,
+  refreshEnv: async () => void (await refreshEnv()),
   openTerminal: openInTerminal,
   save: debouncedSave(setupFile),
   onChange: (s: SetupState) => {
@@ -225,14 +265,28 @@ let menuBar: MenuBar | null = null;
 let previews: PreviewManager | null = null;
 let updater: Updater | null = null;
 
-function makeWindow(): BrowserWindow {
-  const w = createWindow(app.getVersion());
-  // Close keeps the runner online: the window hides and the app lives in the menu bar.
+/** Lets a window that has been closed for a while go: the page is most of the app's memory. */
+const life = new WindowLife({
+  // Set by scripts/measure.mjs, which can't wait minutes.
+  afterMs: Number(process.env.SHIPWITH_RELEASE_AFTER_MS) || undefined,
+  canRelease: async () => !!win && !win.isDestroyed() && !previews?.count && (await canLetGo(win)),
+  release: () => {
+    if (!win || win.isDestroyed()) return;
+    lastPage = currentPage(win);
+    log("window let go");
+    win.destroy();
+  },
+});
+
+function makeWindow(page?: string): BrowserWindow {
+  const w = createWindow(app.getVersion(), page);
+  // Close keeps the runner online: the window hides (then goes, window-life.ts) and the app lives in the menu bar.
   w.on("close", (e) => {
     if (quitting) return;
     e.preventDefault();
     w.hide();
     app.dock?.hide();
+    life.hidden();
   });
   w.on("closed", () => {
     if (win === w) win = null;
@@ -249,13 +303,15 @@ function shellExec(file: string, args: string[], timeoutMs: number): Promise<str
 
 async function boot() {
   // The login shell can take seconds (a slow rc file): read it while the window loads.
-  envReady = hydrateEnv({ env: process.env, exec: shellExec, shell: loginShell() }).then((hydrated) => {
-    runnerEnv = hydrated.env;
-    log(`PATH from ${hydrated.source}`);
-  });
+  envReady = readEnvAtLaunch();
+  // The socket rarely survives a sleep, and a Mac being unlocked is one about to be used.
+  powerMonitor.on("resume", () => supervisor.wake());
+  powerMonitor.on("unlock-screen", () => supervisor.wake());
 
   Menu.setApplicationMenu(appMenu());
-  win = makeWindow();
+  // Opened by macOS at login: only the menu bar and the runner, no window (and none of its memory) until it's wanted.
+  if (app.getLoginItemSettings().wasOpenedAtLogin && !SMOKE_TEST && !pendingLink) app.dock?.hide();
+  else if (!pendingLink) win = makeWindow();
 
   updater = new Updater(
     (s) => {
@@ -275,7 +331,7 @@ async function boot() {
     setup: setupApi,
   });
   menuBar = new MenuBar({
-    open: showWindow,
+    open: () => showWindow(),
     pause: (on) => void runnerApi.pause(on),
     checkUpdates: () => void updater?.check(),
     installUpdate: () => void updater?.install(),
@@ -328,7 +384,7 @@ function appMenu(): Menu {
 
 // ------------------------------------------------------------------ lifecycle
 
-app.on("activate", showWindow);
+app.on("activate", () => showWindow());
 app.on("window-all-closed", () => {
   // Stay in the menu bar.
 });

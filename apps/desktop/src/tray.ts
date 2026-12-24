@@ -37,6 +37,8 @@ export class MenuBar {
   private runner: DesktopRunnerStatus = { state: "unpaired", active: 0 };
   private update: DesktopUpdateState = { state: "idle" };
   private setup: string | null = null;
+  /** What the menu shows now, so a status that changes nothing doesn't rebuild it (or close it under the pointer). */
+  private shown = "";
 
   constructor(private readonly actions: TrayActions) {
     const icon = nativeImage.createFromPath(join(__dirname, "../assets/trayTemplate.png"));
@@ -66,6 +68,9 @@ export class MenuBar {
     const login = app.getLoginItemSettings();
     const s = this.runner;
     const u = this.update;
+    const next = JSON.stringify([runnerLabel(s), s.state, s.error, u, this.setup, login.openAtLogin]);
+    if (next === this.shown) return;
+    this.shown = next;
     const updateItem: Electron.MenuItemConstructorOptions =
       u.state === "ready"
         ? { label: `Restart to update to ${u.version}`, click: () => this.actions.installUpdate() }

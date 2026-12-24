@@ -8,9 +8,9 @@ before renaming anything on Cloudflare again.
 | Resource | Before | Now | How |
 | --- | --- | --- | --- |
 | Worker | `drake` | `shipwith` | Renamed in place, same ID |
-| Workflow (runs) | `drake-agent-run` | `shipwith-agent-run` | New, empty Workflow. No runs were in progress |
+| Workflow (runs) | `drake-agent-run` | `shipwith-agent-run` | New, empty Workflow. No runs were in progress. The old one has since been deleted |
 | D1 database | `drake` | `shipwith` | Copied while paused, compared, old one deleted |
-| R2 bucket (uploads, computer backups) | `drake-files` | `shipwith-files` | Copied while paused, compared. The old bucket still exists |
+| R2 bucket (uploads, computer backups) | `drake-files` | `shipwith-files` | Copied while paused, compared. The old bucket has since been deleted |
 | Container app (agents' computers) | `drake-computer` | `drake-computer` | Can't be renamed, see below |
 | Old domain | `drake.ihusam.tech` | kept | Old CLIs, webhooks and links still use it |
 | Google Cloud project | `drake-ihusam-core` | kept | Not Cloudflare, and its ID can't change |
