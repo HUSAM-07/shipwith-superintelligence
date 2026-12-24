@@ -10,6 +10,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { decide, evolve, isEphemeral, isProcessBound, isTerminal, nextWatchTick, RUNNER_LIMITS, type AgentEvent, type Command, type CommandBody, type DomainEvent, type Effect, type JobResult, type TaskState } from "@shipwith/core";
 import type { Env } from "../env";
+import { deferAlarm } from "../pause";
 import { runEffect } from "../pipeline/effects";
 
 export interface Receipt {
@@ -238,6 +239,7 @@ export class SpecTask extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
+    if (await deferAlarm(this.env, this.ctx.storage)) return;
     await this.drain();
   }
 

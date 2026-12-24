@@ -9,6 +9,10 @@ export interface Env {
   /** Pipeline v2: one SpecTask per spec task (idFromName(taskId)). */
   TASK: DurableObjectNamespace<import("./do/spec-task").SpecTask>;
   RUN_WORKFLOW: Workflow<AgentRunParams>;
+  /** Set while the data is being moved: see pause.ts. */
+  PAUSED?: string;
+  /** The bucket files are being copied to during a pause. */
+  FILES_NEXT?: R2Bucket;
   ASSETS?: Fetcher;
   BROWSER?: Fetcher;
   /** Cloudflare Email Sending (send_email binding): opt-in email updates. Absent → email is off. */

@@ -3,6 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { estimateTask, id as newId, parseRunnerMessage, type AgentEvent, type ChatJob, type ClientEvent, type CodingEvent, type CodingTask, type JobResult, type RunnerInfo, type ScmEvent, type ServerEvent, type SpecEditResult, type SpecMessage, type Task, type TranscriptEntry } from "@shipwith/core";
 import { boardTasks, getProject, toTask, type TaskRow } from "../board";
+import { deferAlarm, paused } from "../pause";
 import { resolveLLM } from "../connectors/llm";
 import type { Env } from "../env";
 import { CodingPipeline, type RunnerAttachment } from "./coding";
@@ -62,6 +63,7 @@ export class AccountHub extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (paused(this.env)) return ws.close(1013, "paused");
     if (this.ctx.getTags(ws).includes("runner")) {
       // Shape and size are checked before anything is stored, sent on or acted upon.
       const m = parseRunnerMessage(message);
@@ -82,7 +84,7 @@ export class AccountHub extends DurableObject<Env> {
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
-    if (this.ctx.getTags(ws).includes("runner")) await this.coding.runnerClosed(ws);
+    if (!paused(this.env) && this.ctx.getTags(ws).includes("runner")) await this.coding.runnerClosed(ws);
     try {
       ws.close(code, reason);
     } catch {
@@ -91,6 +93,7 @@ export class AccountHub extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
+    if (await deferAlarm(this.env, this.ctx.storage)) return;
     await this.coding.alarm();
   }
 
