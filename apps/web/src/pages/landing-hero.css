@@ -1,110 +1,44 @@
 .landing-hero {
-  --dawn-paper: var(--surface-warm);
   position: relative;
   isolation: isolate;
-  display: flex;
-  align-items: flex-start;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   max-width: 1200px;
-  min-height: clamp(30rem, 44vw, 37rem);
+  min-height: clamp(24rem, 35vw, 32rem);
   margin-inline: auto;
-  border: 1px solid var(--border-strong);
-  background: var(--dawn-paper);
+  padding: clamp(3.5rem, 7vw, 6rem) 1.25rem;
+  border-radius: 1rem;
+  background: radial-gradient(ellipse 65% 55% at 72% 124%, var(--dawn-sun), transparent 95%), var(--brand);
+  color: var(--brand-foreground);
+  text-align: center;
 }
 
-/* The glow is fixed in the sky. One pre-screened cloud layer passes in front of it. */
-.dither-dawn {
-  --sun: 74% 60%;
-  --sky: color-mix(in srgb, var(--dawn-paper) 91%, var(--flare));
-  --afterglow: color-mix(in srgb, var(--dawn-paper) 55%, var(--brand));
-  --cloud-ink: color-mix(in srgb, var(--brand-deep) 63%, var(--night));
+.landing-hero::before {
+  content: "";
   position: absolute;
   z-index: -1;
   inset: 0;
-  overflow: hidden;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 3% 3.4% at var(--sun), var(--document) 10%, transparent 95%),
-    radial-gradient(ellipse 17% 12% at var(--sun), var(--dawn-sun) 8%, transparent 100%),
-    radial-gradient(ellipse 43% 52% at var(--sun), var(--flare), transparent 94%),
-    linear-gradient(164deg, var(--sky) 8%, var(--dawn-paper) 35%, var(--afterglow) 83%);
-}
-
-.dither-dawn::before, .dither-dawn::after {
-  content: "";
-  position: absolute;
-}
-
-.dither-dawn::before {
-  inset: -3%;
-  background: linear-gradient(172deg, var(--cloud-ink) 4%, var(--brand) 54%, var(--cloud-ink) 97%);
-  mask: url("../assets/landing/dawn-cloud-screen.png") 74% 60% / cover no-repeat;
-}
-
-.dither-dawn::after {
-  inset: 0;
-  background:
-    linear-gradient(95deg, color-mix(in srgb, var(--dawn-paper) 88%, transparent) 0%,
-      color-mix(in srgb, var(--dawn-paper) 71%, transparent) 32%, transparent 68%),
-    radial-gradient(ellipse 19% 2.8% at var(--sun), color-mix(in srgb, var(--document) 68%, transparent), color-mix(in srgb, var(--dawn-sun) 24%, transparent) 45%, transparent 95%),
-    radial-gradient(ellipse 21% 19% at var(--sun), color-mix(in srgb, var(--dawn-sun) 56%, transparent), transparent);
-}
-
-:root[data-theme="dark"] .dither-dawn {
-  --sky: var(--night);
-  --afterglow: color-mix(in srgb, var(--night) 77%, var(--brand));
-  --cloud-ink: var(--night);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .dither-dawn::before { animation: cloud-drift 24s ease-in-out -8s infinite alternate; }
-}
-
-@keyframes cloud-drift {
-  from { transform: translate(-1.4%, .45%); }
-  to { transform: translate(1.4%, -.45%); }
-}
-
-.landing-hero-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: clamp(3rem, 5.5vw, 5rem) clamp(1.25rem, 5vw, 4.5rem) 6rem;
+  background: radial-gradient(var(--brand-foreground) 0.75px, transparent 1px) 0 0 / 5px 5px;
+  mask-image: linear-gradient(176deg, transparent 45%, black);
+  opacity: 0.13;
 }
 
 .landing-hero h1 {
+  max-width: 19ch;
   margin: 0;
-  font: 400 clamp(3.4rem, 6.3vw, 6rem)/.98 var(--font-display);
-  letter-spacing: -.06em;
+  font: 400 clamp(3rem, 5.8vw, 5.25rem)/1 var(--font-display);
+  letter-spacing: -0.055em;
+  text-wrap: balance;
 }
 
-.landing-lede {
-  max-width: 39ch;
-  margin-top: 1.4rem;
-  font-size: clamp(1rem, 1.35vw, 1.18rem);
+.landing-hero p {
+  max-width: 47ch;
+  margin-top: 1.25rem;
+  font-size: clamp(1rem, 1.35vw, 1.15rem);
   line-height: 1.45;
-  color: var(--foreground-2);
   text-wrap: pretty;
-}
-
-.landing-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .5rem;
-  margin-top: 1.5rem;
-}
-
-@media (max-width: 760px) {
-  .landing-hero-copy { padding: 2.25rem 1.25rem clamp(10rem, 30vw, 14rem); }
-  .landing-hero h1 { font-size: clamp(2.85rem, 9vw, 4.2rem); }
-  .landing-lede { max-width: 36ch; }
-  .dither-dawn { --sun: 74% 70%; }
-  .dither-dawn::before { mask-size: auto 100%; mask-position: 74% bottom; }
-  .dither-dawn::after {
-    background:
-      linear-gradient(to bottom, color-mix(in srgb, var(--dawn-paper) 91%, transparent) 0%,
-        color-mix(in srgb, var(--dawn-paper) 85%, transparent) 56%, transparent 79%),
-      radial-gradient(ellipse 29% 2.5% at var(--sun), color-mix(in srgb, var(--dawn-sun) 75%, transparent), transparent 95%);
-  }
 }

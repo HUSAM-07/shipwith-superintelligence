@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { Link } from "react-router-dom";
 import { GithubIcon, ServiceIcon, SlackIcon, Sparkle } from "@/components/Brand";
 import { PhoneScenes } from "@/components/marketing/PhoneScenes";
-import { DitherDawn } from "@/components/marketing/DitherDawn";
 import "./landing-hero.css";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { Marquee } from "@/components/ui/marquee";
@@ -521,20 +520,14 @@ export function Landing() {
         <main>
           <section aria-labelledby="landing-title" className="px-4 pt-[calc(72px+env(safe-area-inset-top))] md:px-8">
             <div className="landing-hero">
-              <DitherDawn />
-              <div className="landing-hero-copy">
-                <h1 id="landing-title">Agents that<br /> never clock out.</h1>
-                <p className="landing-lede">
-                  AI teammates with memory, a schedule, and a shared cloud computer. Give one a job and close your laptop.
-                </p>
-                <div className="landing-actions">
-                  <Link to={cta} className="cf-pill cf-pill-brand h-11 px-3.5 text-sm sm:px-4 sm:text-base">
-                    {authed ? "Open shipwith" : "Start shipping"} <ArrowRight size={16} />
-                  </Link>
-                  <MacDownloadPill className="h-11 px-3 text-sm sm:px-4 sm:text-base" />
-                </div>
-                <InstallPill className="mt-3 self-start border-transparent bg-transparent px-0 text-muted-foreground hover:underline" />
-              </div>
+              <h1 id="landing-title">Agents that never clock out.</h1>
+              <p>
+                Give your AI teammates a job and close the laptop.
+                They keep working and check in when they need you.
+              </p>
+              <Link to={cta} className="cf-pill cf-pill-light mt-7">
+                {authed ? "Open shipwith" : "Start shipping"} <ArrowRight size={16} />
+              </Link>
             </div>
           </section>
 
