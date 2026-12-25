@@ -5,9 +5,9 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { Link } from "react-router-dom";
 import { GithubIcon, ServiceIcon, SlackIcon, Sparkle } from "@/components/Brand";
 import { PhoneScenes } from "@/components/marketing/PhoneScenes";
-import lensSmall from "@/assets/landing/night-watch-480.avif";
-import lensMedium from "@/assets/landing/night-watch-800.avif";
-import lensLarge from "@/assets/landing/night-watch-1200.avif";
+import lettering from "@/assets/landing/they-ship.webp";
+import pencil from "@/assets/landing/carpenter-pencil.webp";
+import { HandoffDemo } from "@/components/marketing/HandoffDemo";
 import "./landing-hero.css";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { Marquee } from "@/components/ui/marquee";
@@ -483,7 +483,7 @@ export function Landing() {
         <div ref={top} aria-hidden className="absolute inset-x-0 top-0 h-6" />
         {/* nav */}
         <header className="pointer-events-none fixed inset-x-0 top-0 z-50 pt-[env(safe-area-inset-top)]">
-          <nav className="mx-auto flex h-[72px] max-w-[1480px] items-center gap-2 px-4 md:px-6">
+          <nav className="mx-auto flex h-[72px] max-w-[1264px] items-center gap-2 px-4 md:px-8">
             <Link to="/" className="pointer-events-auto flex items-center gap-2.5 rounded-md py-2" aria-label="shipwith home">
               <Logo size={28} />
               <Wordmark className={`text-[19px] ${fold}`} />
@@ -521,35 +521,29 @@ export function Landing() {
         </header>
 
         <main>
-          <section aria-labelledby="landing-title" className="bg-background px-3 pt-[calc(72px+env(safe-area-inset-top))] pb-3 md:px-6">
+          <section aria-labelledby="landing-title" className="px-4 pt-[calc(72px+env(safe-area-inset-top))] md:px-8">
             <div className="landing-hero">
-              <div className="landing-hero-copy">
-                <a href="#product" className="inline-flex items-center gap-2 self-start font-mono text-xs uppercase tracking-wide hover:underline">
-                  <span aria-hidden className="size-2 rounded-full bg-brand" />
-                  Always on · Web, CLI, Telegram, Slack
-                </a>
-                <h1 id="landing-title">Agents that<br /> never clock out.</h1>
-                <p className="max-w-[42ch] text-lg leading-snug text-foreground-2">
-                  Give your AI teammates a job and close the laptop. They share a cloud computer, keep their own memory and only wake you when it matters.
-                </p>
-                <div className="mt-2 flex flex-wrap items-center gap-2.5">
-                  <Link to={cta} className="cf-pill cf-pill-brand h-11 px-3.5 text-sm sm:px-5 sm:text-base">
-                    {authed ? "Open shipwith" : "Start shipping"} <ArrowRight size={16} />
-                  </Link>
-                  <MacDownloadPill className="h-11 px-3 text-sm sm:px-4 sm:text-base" />
-                </div>
-                <InstallPill className="self-start border-transparent bg-transparent px-0 text-muted-foreground hover:underline" />
+              <div className="landing-hero-sky" aria-hidden />
+              <a href="#product" className="landing-kicker">
+                <span aria-hidden className="size-1.5 rounded-full bg-brand" /> Always-on AI teammates
+              </a>
+              <h1 id="landing-title">
+                You sign off.
+                <span className="landing-script">
+                  <img className="landing-script-ink" src={lettering} width={840} height={351} fetchPriority="high" alt="They ship." />
+                  <img className="landing-pencil" src={pencil} width={820} height={64} alt="" />
+                </span>
+              </h1>
+              <p className="landing-lede">
+                Give your agents a brief and close the laptop. They keep working and check in when they need you.
+              </p>
+              <div className="landing-actions">
+                <Link to={cta} className="cf-pill cf-pill-brand h-11 px-3.5 text-sm sm:px-5 sm:text-base">
+                  {authed ? "Open shipwith" : "Start shipping"} <ArrowRight size={16} />
+                </Link>
+                <MacDownloadPill className="h-11 px-3 text-sm sm:px-4 sm:text-base" />
               </div>
-              <img
-                className="landing-hero-art"
-                src={lensMedium}
-                srcSet={`${lensSmall} 480w, ${lensMedium} 800w, ${lensLarge} 1200w`}
-                sizes="(min-width: 1528px) 666px, (min-width: 768px) 45vw, 100vw"
-                width={800}
-                height={800}
-                fetchPriority="high"
-                alt=""
-              />
+              <HandoffDemo />
             </div>
           </section>
 
