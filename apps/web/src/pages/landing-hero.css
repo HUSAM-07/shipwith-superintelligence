@@ -12,13 +12,57 @@
   background: var(--dawn-paper);
 }
 
+/* The glow is fixed in the sky. One pre-screened cloud layer passes in front of it. */
 .dither-dawn {
+  --sun: 74% 60%;
+  --sky: color-mix(in srgb, var(--dawn-paper) 91%, var(--flare));
+  --afterglow: color-mix(in srgb, var(--dawn-paper) 55%, var(--brand));
+  --cloud-ink: color-mix(in srgb, var(--brand-deep) 63%, var(--night));
   position: absolute;
   z-index: -1;
-  inset: auto 0 0;
-  width: 100%;
-  height: auto;
+  inset: 0;
+  overflow: hidden;
   pointer-events: none;
+  background:
+    radial-gradient(ellipse 3% 3.4% at var(--sun), var(--document) 10%, transparent 95%),
+    radial-gradient(ellipse 17% 12% at var(--sun), var(--dawn-sun) 8%, transparent 100%),
+    radial-gradient(ellipse 43% 52% at var(--sun), var(--flare), transparent 94%),
+    linear-gradient(164deg, var(--sky) 8%, var(--dawn-paper) 35%, var(--afterglow) 83%);
+}
+
+.dither-dawn::before, .dither-dawn::after {
+  content: "";
+  position: absolute;
+}
+
+.dither-dawn::before {
+  inset: -3%;
+  background: linear-gradient(172deg, var(--cloud-ink) 4%, var(--brand) 54%, var(--cloud-ink) 97%);
+  mask: url("../assets/landing/dawn-cloud-screen.png") 74% 60% / cover no-repeat;
+}
+
+.dither-dawn::after {
+  inset: 0;
+  background:
+    linear-gradient(95deg, color-mix(in srgb, var(--dawn-paper) 88%, transparent) 0%,
+      color-mix(in srgb, var(--dawn-paper) 71%, transparent) 32%, transparent 68%),
+    radial-gradient(ellipse 19% 2.8% at var(--sun), color-mix(in srgb, var(--document) 68%, transparent), color-mix(in srgb, var(--dawn-sun) 24%, transparent) 45%, transparent 95%),
+    radial-gradient(ellipse 21% 19% at var(--sun), color-mix(in srgb, var(--dawn-sun) 56%, transparent), transparent);
+}
+
+:root[data-theme="dark"] .dither-dawn {
+  --sky: var(--night);
+  --afterglow: color-mix(in srgb, var(--night) 77%, var(--brand));
+  --cloud-ink: var(--night);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dither-dawn::before { animation: cloud-drift 24s ease-in-out -8s infinite alternate; }
+}
+
+@keyframes cloud-drift {
+  from { transform: translate(-1.4%, .45%); }
+  to { transform: translate(1.4%, -.45%); }
 }
 
 .landing-hero-copy {
@@ -55,5 +99,12 @@
   .landing-hero-copy { padding: 2.25rem 1.25rem clamp(10rem, 30vw, 14rem); }
   .landing-hero h1 { font-size: clamp(2.85rem, 9vw, 4.2rem); }
   .landing-lede { max-width: 36ch; }
-  .dither-dawn { inset-inline-start: auto; width: max(100%, 31rem); max-width: none; }
+  .dither-dawn { --sun: 74% 70%; }
+  .dither-dawn::before { mask-size: auto 100%; mask-position: 74% bottom; }
+  .dither-dawn::after {
+    background:
+      linear-gradient(to bottom, color-mix(in srgb, var(--dawn-paper) 91%, transparent) 0%,
+        color-mix(in srgb, var(--dawn-paper) 85%, transparent) 56%, transparent 79%),
+      radial-gradient(ellipse 29% 2.5% at var(--sun), color-mix(in srgb, var(--dawn-sun) 75%, transparent), transparent 95%);
+  }
 }
