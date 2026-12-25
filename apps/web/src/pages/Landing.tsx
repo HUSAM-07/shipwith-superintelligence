@@ -1,15 +1,11 @@
-// The marketing page, laid out like cloudflare.com (the .cf layer in index.css): a white page with a
-// dotted gutter, one framed 1200px column with square markers where its hairlines meet, centred
-// headlines, orange hero and closing blocks, pill buttons. Its live demos are the product's own
-// components: the iPhone scenes (components/marketing/PhoneScenes.tsx) and the CLI terminals
-// (components/marketing/CliTerminal.tsx, Terminal Animation from cult-ui).
+// The landing page uses the app's shared components for its controls and live demos.
 import { ArrowRight, ArrowUpRight, Bell, Bot, Brain, Check, Clock, Copy, Cpu, Download, Globe, Loader2, MessageCircle, Moon, Repeat, Send, ShieldCheck, Sun, Terminal as TerminalIcon, TriangleAlert, Users, Webhook, Zap } from "@/components/icons";
 import { MotionConfig } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { GithubIcon, ServiceIcon, SlackIcon, Sparkle } from "@/components/Brand";
 import { PhoneScenes } from "@/components/marketing/PhoneScenes";
-import { PixelDawn } from "@/components/marketing/PixelDawn";
+import "./landing-hero.css";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { Marquee } from "@/components/ui/marquee";
 import { NumberTicker } from "@/components/ui/number-ticker";
@@ -470,8 +466,6 @@ export function Landing() {
   // sentinel at the top flips it, so nothing runs per scroll event. Folded items are inert: hidden
   // things can't keep the keyboard's focus.
   const top = useRef<HTMLDivElement>(null);
-  const heroRef = useRef<HTMLDivElement>(null);
-  const heroContentRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const io = new IntersectionObserver(([e]) => setScrolled(!e.isIntersecting));
@@ -486,7 +480,7 @@ export function Landing() {
         <div ref={top} aria-hidden className="absolute inset-x-0 top-0 h-6" />
         {/* nav */}
         <header className="pointer-events-none fixed inset-x-0 top-0 z-50 pt-[env(safe-area-inset-top)]">
-          <nav className="mx-auto flex h-[72px] max-w-[1480px] items-center gap-2 px-4 md:px-6">
+          <nav className="mx-auto flex h-[72px] max-w-[1264px] items-center gap-2 px-4 md:px-8">
             <Link to="/" className="pointer-events-auto flex items-center gap-2.5 rounded-md py-2" aria-label="shipwith home">
               <Logo size={28} />
               <Wordmark className={`text-[19px] ${fold}`} />
@@ -510,46 +504,30 @@ export function Landing() {
                   <Link to="/signup" className={`cf-pill ${scrolled ? "cf-pill-brand" : ""}`}>Sign up</Link>
                 </>
               )}
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="cf-pill size-10 shrink-0 p-0"
+                aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+                title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+              >
+                {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+              </button>
             </div>
           </nav>
         </header>
 
         <main>
-          {/* hero: the dawn block, inset from the page edge */}
-          <section className="bg-background px-1 pt-[72px] md:px-2">
-            <div className="mx-auto max-w-[1480px] md:pt-2 md:pb-3">
-              <div ref={heroRef} className="cf-flare cf-flare-pixel flex min-h-[560px] items-center justify-center md:h-[720px]">
-                <span aria-hidden className="cf-sun" />
-                <PixelDawn hoverTarget={heroRef} clearTarget={heroContentRef} />
-                <div ref={heroContentRef} className="flex max-w-[1080px] flex-col items-start gap-10 px-6 pt-16 pb-44 text-left md:items-center md:pt-8 md:pb-48 md:text-center">
-                  <BlurFade delay={0.05}>
-                    <a href="#product" className="cf-pill cf-pill-glass h-auto! py-1.5 pr-3 pl-2.5 text-[14px]">
-                      <span className="h-2 w-2 rounded-full bg-background" />
-                      Always on · Web, CLI, Telegram, Slack
-                      <ArrowRight size={14} />
-                    </a>
-                  </BlurFade>
-                  <BlurFade delay={0.1}>
-                    <h1 className="cf-h1 text-on-brand">
-                      Agents that never clock out
-                      <br className="max-md:hidden" /> and only wake you when it matters
-                    </h1>
-                  </BlurFade>
-                  <BlurFade delay={0.16}>
-                    <p className="text-ink-on-brand max-w-[56ch] text-[17px] leading-[1.45] md:max-w-none">
-                      They're named AI teammates with a shared cloud computer, memory and a schedule.
-                      <br className="max-md:hidden" /> Give one a job, close the laptop and hear back wherever you are.
-                    </p>
-                  </BlurFade>
-                  <BlurFade delay={0.22} className="flex flex-wrap items-center gap-3">
-                    <Link to={cta} className="cf-pill cf-pill-light">
-                      {authed ? "Open shipwith" : "Start shipping"}
-                    </Link>
-                    <MacDownloadPill />
-                    <InstallPill />
-                  </BlurFade>
-                </div>
-              </div>
+          <section aria-labelledby="landing-title" className="px-4 pt-[calc(72px+env(safe-area-inset-top))] md:px-8">
+            <div className="landing-hero">
+              <h1 id="landing-title">Agents that never clock out.</h1>
+              <p>
+                Give your AI teammates a job and close the laptop.
+                They keep working and check in when they need you.
+              </p>
+              <Link to={cta} className="cf-pill cf-pill-light mt-7">
+                {authed ? "Open shipwith" : "Start shipping"} <ArrowRight size={16} />
+              </Link>
             </div>
           </section>
 
@@ -699,9 +677,6 @@ export function Landing() {
                 <span className="ml-auto inline-flex items-center gap-4">
                   <a href="/privacy" className="text-foreground transition-colors hover:text-brand-ink">Privacy</a>
                   <a href="/terms" className="transition-colors hover:text-foreground">Terms</a>
-                  <button onClick={toggleTheme} className="cf-pill h-9 w-9 p-0" aria-label="Toggle appearance" title="Toggle appearance">
-                    {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-                  </button>
                 </span>
               </div>
             </div>

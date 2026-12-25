@@ -1,0 +1,44 @@
+.landing-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  max-width: 1200px;
+  min-height: clamp(24rem, 35vw, 32rem);
+  margin-inline: auto;
+  padding: clamp(3.5rem, 7vw, 6rem) 1.25rem;
+  border-radius: 1rem;
+  background: radial-gradient(ellipse 65% 55% at 72% 124%, var(--dawn-sun), transparent 95%), var(--brand);
+  color: var(--brand-foreground);
+  text-align: center;
+}
+
+.landing-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(var(--brand-foreground) 0.75px, transparent 1px) 0 0 / 5px 5px;
+  mask-image: linear-gradient(176deg, transparent 45%, black);
+  opacity: 0.13;
+}
+
+.landing-hero h1 {
+  max-width: 19ch;
+  margin: 0;
+  font: 400 clamp(3rem, 5.8vw, 5.25rem)/1 var(--font-display);
+  letter-spacing: -0.055em;
+  text-wrap: balance;
+}
+
+.landing-hero p {
+  max-width: 47ch;
+  margin-top: 1.25rem;
+  font-size: clamp(1rem, 1.35vw, 1.15rem);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
