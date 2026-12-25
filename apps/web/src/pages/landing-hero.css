@@ -69,7 +69,8 @@
   max-width: none;
   height: auto;
   transform-origin: 0 50%;
-  transform: translateY(-50%) rotate(-24deg);
+  --pencil-angle: -24deg;
+  transform: translateY(-50%) rotate(var(--pencil-angle));
   pointer-events: none;
 }
 
@@ -83,14 +84,13 @@
 }
 
 @keyframes hand-letter {
-  from { mask-position-x: 100%; }
-  to { mask-position-x: 0%; }
+  from { mask-position: 100% center; }
+  to { mask-position: 0% center; }
 }
 
 @keyframes pencil-pass {
-  from { transform: translate(-118%, -65%) rotate(-29deg); }
-  50% { transform: translate(-59%, -100%) rotate(-21deg); }
-  to { transform: translate(0, -50%) rotate(-24deg); }
+  from { transform: translate(-119%, -80%) rotate(calc(var(--pencil-angle) - 3deg)); }
+  to { transform: translate(0, -50%) rotate(var(--pencil-angle)); }
 }
 
 @keyframes handoff-reply {
@@ -149,7 +149,7 @@
 .handoff .handoff-action:hover { background: var(--term-fg); color: var(--term); }
 
 @media (max-width: 600px) {
-  .landing-pencil { width: 85%; transform: translateY(-50%) rotate(-34deg); animation: none; }
+  .landing-pencil { --pencil-angle: -34deg; }
   .landing-hero { padding-inline: .85rem; }
   .landing-hero-sky::after { height: clamp(8rem, 35vw, 11rem); }
   .landing-lede { max-width: 32ch; }
