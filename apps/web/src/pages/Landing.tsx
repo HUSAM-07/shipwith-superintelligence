@@ -5,9 +5,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { Link } from "react-router-dom";
 import { GithubIcon, ServiceIcon, SlackIcon, Sparkle } from "@/components/Brand";
 import { PhoneScenes } from "@/components/marketing/PhoneScenes";
-import lettering from "@/assets/landing/they-ship.webp";
-import pencil from "@/assets/landing/carpenter-pencil.webp";
-import { HandoffDemo } from "@/components/marketing/HandoffDemo";
+import { DitherDawn } from "@/components/marketing/DitherDawn";
 import "./landing-hero.css";
 import { BlurFade } from "@/components/ui/blur-fade";
 import { Marquee } from "@/components/ui/marquee";
@@ -523,27 +521,20 @@ export function Landing() {
         <main>
           <section aria-labelledby="landing-title" className="px-4 pt-[calc(72px+env(safe-area-inset-top))] md:px-8">
             <div className="landing-hero">
-              <div className="landing-hero-sky" aria-hidden />
-              <a href="#product" className="landing-kicker">
-                <span aria-hidden className="size-1.5 rounded-full bg-brand" /> Always-on AI teammates
-              </a>
-              <h1 id="landing-title">
-                You sign off.
-                <span className="landing-script">
-                  <img className="landing-script-ink" src={lettering} width={840} height={351} fetchPriority="high" alt="They ship." />
-                  <img className="landing-pencil" src={pencil} width={820} height={64} alt="" />
-                </span>
-              </h1>
-              <p className="landing-lede">
-                Give your agents a brief and close the laptop. They keep working and check in when they need you.
-              </p>
-              <div className="landing-actions">
-                <Link to={cta} className="cf-pill cf-pill-brand h-11 px-3.5 text-sm sm:px-5 sm:text-base">
-                  {authed ? "Open shipwith" : "Start shipping"} <ArrowRight size={16} />
-                </Link>
-                <MacDownloadPill className="h-11 px-3 text-sm sm:px-4 sm:text-base" />
+              <DitherDawn />
+              <div className="landing-hero-copy">
+                <h1 id="landing-title">Agents that<br /> never clock out.</h1>
+                <p className="landing-lede">
+                  AI teammates with memory, a schedule, and a shared cloud computer. Give one a job and close your laptop.
+                </p>
+                <div className="landing-actions">
+                  <Link to={cta} className="cf-pill cf-pill-brand h-11 px-3.5 text-sm sm:px-4 sm:text-base">
+                    {authed ? "Open shipwith" : "Start shipping"} <ArrowRight size={16} />
+                  </Link>
+                  <MacDownloadPill className="h-11 px-3 text-sm sm:px-4 sm:text-base" />
+                </div>
+                <InstallPill className="mt-3 self-start border-transparent bg-transparent px-0 text-muted-foreground hover:underline" />
               </div>
-              <HandoffDemo />
             </div>
           </section>
 
